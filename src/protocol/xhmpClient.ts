@@ -98,7 +98,13 @@ export class XhmpClient extends EventEmitter {
     const wsUrl = this.normalizeClientWsUrl(serverUrl);
 
     return new Promise<DeviceSummary[]>((resolve, reject) => {
-      const ws = new WebSocket(wsUrl);
+      const ws = new WebSocket(wsUrl, {
+        perMessageDeflate: false,
+        headers: {
+          'ngrok-skip-browser-warning': 'true',
+          'User-Agent': 'XHermes-VSCode/1.2',
+        },
+      });
       this.ws = ws;
 
       const onInitialError = (err: Error) => {
@@ -256,9 +262,29 @@ export class XhmpClient extends EventEmitter {
 
   private normalizeClientWsUrl(input: string): string {
     let url = input.trim();
-    if (url.startsWith('http://')) url = 'ws://' + url.slice(7);
-    else if (url.startsWith('https://')) url = 'wss://' + url.slice(8);
-    else if (!url.startsWith('ws://') && !url.startsWith('wss://')) url = 'ws://' + url;
+    const qIdx = url.search(/[?#]/);
+    if (qIdx !== -1) {
+      url = url.slice(0, qIdx).trim();
+    }
+
+    const lower = url.toLowerCase();
+    if (lower.startsWith('http://')) {
+      url = 'ws://' + url.slice(7);
+    } else if (lower.startsWith('https://')) {
+      url = 'wss://' + url.slice(8);
+    } else if (lower.startsWith('ws://')) {
+      url = 'ws://' + url.slice(5);
+    } else if (lower.startsWith('wss://')) {
+      url = 'wss://' + url.slice(6);
+    } else {
+      const hostOnly = url.split('/')[0].toLowerCase();
+      const isHttpsTunnel =
+        hostOnly.endsWith(':443') ||
+        /\.(ngrok-free\.app|ngrok-free\.dev|ngrok\.io|ngrok\.app|trycloudflare\.com|loca\.lt|serveo\.net|pinggy\.link)$/.test(
+          hostOnly.replace(/:\d+$/, ''),
+        );
+      url = (isHttpsTunnel ? 'wss://' : 'ws://') + url;
+    }
 
     url = url.replace(/\/+$/, '');
     if (!url.endsWith('/ws/client') && !url.endsWith('/ws')) {
