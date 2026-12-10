@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { DeviceSummary, DynamicLibrary, PackageConfig, SavedScript } from '../protocol/xhmpClient';
+import { DeviceSummary, DynamicLibrary, InstalledBundle, PackageConfig, SavedScript } from '../protocol/xhmpClient';
 
 export class DeviceTreeItem extends vscode.TreeItem {
   constructor(public readonly device: DeviceSummary, isSelected: boolean) {
@@ -136,6 +136,41 @@ export class LibrariesTreeProvider implements vscode.TreeDataProvider<LibraryTre
   getChildren(): LibraryTreeItem[] {
     if (!this.deviceId) return [];
     return this.libs.map((l) => new LibraryTreeItem(this.deviceId!, l));
+  }
+}
+
+export class BundleTreeItem extends vscode.TreeItem {
+  constructor(public readonly deviceId: string, public readonly bundle: InstalledBundle) {
+    super(bundle.name, vscode.TreeItemCollapsibleState.None);
+    this.description = `${bundle.enabled ? 'Aktif' : 'Pasif'} • v${bundle.version} • ${bundle.targetPackage}`;
+    this.tooltip = `${bundle.name} v${bundle.version}\nID: ${bundle.id}\nTarget: ${bundle.targetPackage}${
+      bundle.description ? `\n${bundle.description}` : ''
+    }`;
+    this.contextValue = 'bundleModule';
+    this.iconPath = new vscode.ThemeIcon(bundle.enabled ? 'package' : 'circle-slash');
+  }
+}
+
+export class BundlesTreeProvider implements vscode.TreeDataProvider<BundleTreeItem> {
+  private readonly emitter = new vscode.EventEmitter<BundleTreeItem | undefined>();
+  public readonly onDidChangeTreeData = this.emitter.event;
+
+  private deviceId: string | null = null;
+  private bundles: InstalledBundle[] = [];
+
+  public update(deviceId: string | null, bundles: InstalledBundle[]): void {
+    this.deviceId = deviceId;
+    this.bundles = bundles;
+    this.emitter.fire(undefined);
+  }
+
+  getTreeItem(element: BundleTreeItem): vscode.TreeItem {
+    return element;
+  }
+
+  getChildren(): BundleTreeItem[] {
+    if (!this.deviceId) return [];
+    return this.bundles.map((b) => new BundleTreeItem(this.deviceId!, b));
   }
 }
 

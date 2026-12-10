@@ -8,6 +8,7 @@ import {
 import {
   DeviceSummary,
   DynamicLibrary,
+  InstalledBundle,
   LibraryAbi,
   LibraryLoadStage,
   PackageConfig,
@@ -15,6 +16,8 @@ import {
   XhmpClient,
 } from './protocol/xhmpClient';
 import {
+  BundlesTreeProvider,
+  BundleTreeItem,
   ConfigsTreeProvider,
   ConfigTreeItem,
   DevicesTreeProvider,
@@ -34,6 +37,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const devicesProvider = new DevicesTreeProvider();
   const scriptsProvider = new ScriptsTreeProvider();
+  const bundlesProvider = new BundlesTreeProvider();
   const libsProvider = new LibrariesTreeProvider();
   const configsProvider = new ConfigsTreeProvider();
 
@@ -72,24 +76,28 @@ export function activate(context: vscode.ExtensionContext): void {
 
     if (!selectedDeviceId || client.getState() !== 'connected') {
       scriptsProvider.update(null, []);
+      bundlesProvider.update(null, []);
       libsProvider.update(null, []);
       configsProvider.update(null, []);
       return;
     }
 
     try {
-      const [scriptsRes, configsRes, libsRes] = await Promise.all([
+      const [scriptsRes, configsRes, libsRes, bundlesRes] = await Promise.all([
         client.request<{ scripts: SavedScript[] }>('scripts.list', { deviceId: selectedDeviceId }),
         client.request<{ configs: PackageConfig[] }>('configs.list', { deviceId: selectedDeviceId }),
         client.request<{ libs: DynamicLibrary[] }>('libs.list', { deviceId: selectedDeviceId }).catch(() => ({ libs: [] })),
+        client.request<{ bundles: InstalledBundle[] }>('bundles.list', { deviceId: selectedDeviceId }).catch(() => ({ bundles: [] })),
       ]);
 
       const scripts = scriptsRes?.scripts ?? [];
       const configs = configsRes?.configs ?? [];
       const libs = libsRes?.libs ?? [];
+      const bundles = bundlesRes?.bundles ?? [];
       scripts.forEach((sc) => fsProvider.cacheScript(selectedDeviceId!, sc));
 
       scriptsProvider.update(selectedDeviceId, scripts);
+      bundlesProvider.update(selectedDeviceId, bundles);
       libsProvider.update(selectedDeviceId, libs);
       configsProvider.update(selectedDeviceId, configs);
     } catch (err: any) {
@@ -113,6 +121,9 @@ export function activate(context: vscode.ExtensionContext): void {
   client.on('libsChanged', (deviceId: string) => {
     if (deviceId === selectedDeviceId) refreshSelectedDeviceData();
   });
+  client.on('bundlesChanged', (deviceId: string) => {
+    if (deviceId === selectedDeviceId) refreshSelectedDeviceData();
+  });
 
   context.subscriptions.push(
     output,
@@ -122,6 +133,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.window.registerTreeDataProvider('xhermes.devices', devicesProvider),
     vscode.window.registerTreeDataProvider('xhermes.scripts', scriptsProvider),
+    vscode.window.registerTreeDataProvider('xhermes.bundles', bundlesProvider),
     vscode.window.registerTreeDataProvider('xhermes.libs', libsProvider),
     vscode.window.registerTreeDataProvider('xhermes.configs', configsProvider),
 
@@ -402,6 +414,97 @@ export function activate(context: vscode.ExtensionContext): void {
         await refreshSelectedDeviceData();
       } catch (err: any) {
         vscode.window.showErrorMessage(`Kütüphane silinemedi: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.installBundle', async () => {
+      const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
+      if (!targetDeviceId) {
+        vscode.window.showWarningMessage('Önce sunucuya bağlanıp bağlı bir Android cihaz seçin.');
+        return;
+      }
+      selectedDeviceId = targetDeviceId;
+
+      const files = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        canSelectFiles: true,
+        canSelectFolders: false,
+        openLabel: 'Install XHermes Bundle',
+        filters: {
+          'XHermes Bundles': ['xhermes', 'zip'],
+          'All Files': ['*'],
+        },
+      });
+      if (!files || files.length === 0) return;
+
+      const fileUri = files[0];
+      const fileName = path.basename(fileUri.fsPath || fileUri.path);
+
+      try {
+        const rawBytes = await vscode.workspace.fs.readFile(fileUri);
+        if (rawBytes.byteLength < 4 || rawBytes[0] !== 0x50 || rawBytes[1] !== 0x4b) {
+          vscode.window.showErrorMessage(
+            `Geçersiz paket türü: '${fileName}' geçerli bir ZIP (.zip / .xhermes) arşivi değil.`,
+          );
+          return;
+        }
+
+        const base64Data = Buffer.from(rawBytes).toString('base64');
+        let installedName = fileName;
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `XHermes: '${fileName}' paketi cihaza kuruluyor...`,
+            cancellable: false,
+          },
+          async () => {
+            const res = await client.request<{ bundle?: InstalledBundle }>(
+              'bundles.install',
+              { deviceId: targetDeviceId, base64Data },
+              60000,
+            );
+            if (res?.bundle?.name) installedName = `${res.bundle.name} v${res.bundle.version}`;
+          },
+        );
+        output.appendLine(`[Bundle] Kuruldu: ${installedName} -> ${targetDeviceId}`);
+        vscode.window.showInformationMessage(`Modül kuruldu: ${installedName}`);
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        output.appendLine(`[Bundle Error] ${err?.message || err}`);
+        vscode.window.showErrorMessage(`Paket kurulamadı: ${err?.message || err}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.toggleBundle', async (item: BundleTreeItem) => {
+      if (!item?.bundle) return;
+      try {
+        await client.request('bundles.toggle', {
+          deviceId: item.deviceId,
+          id: item.bundle.id,
+          enabled: !item.bundle.enabled,
+        });
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Modül güncellenemedi: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.deleteBundle', async (item: BundleTreeItem) => {
+      if (!item?.bundle) return;
+      const confirm = await vscode.window.showWarningMessage(
+        `'${item.bundle.name}' modülü kaldırılsın mı?`,
+        { modal: true },
+        'Kaldır',
+      );
+      if (confirm !== 'Kaldır') return;
+      try {
+        await client.request('bundles.delete', {
+          deviceId: item.deviceId,
+          id: item.bundle.id,
+        });
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Modül kaldırılamadı: ${err.message}`);
       }
     }),
   );

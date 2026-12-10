@@ -35,6 +35,21 @@ export interface DynamicLibrary {
   hermesExportHint?: string;
 }
 
+export interface InstalledBundle {
+  id: string;
+  manifestVersion: number;
+  name: string;
+  version: string;
+  author?: string;
+  description?: string;
+  targetPackage: string;
+  enabled: boolean;
+  installedAt: number;
+  preScript: string;
+  postScript: string;
+  libraries: DynamicLibrary[];
+}
+
 export interface PackageConfig {
   id: string;
   targetPackage: string;
@@ -100,7 +115,7 @@ export class XhmpClient extends EventEmitter {
             protocolVersion: '1.0',
             role: 'client',
             clientName: 'XHermes-VSCode',
-            capabilities: ['scripts.crud', 'configs.crud', 'libs.crud', 'apps.list', 'logs.subscribe'],
+            capabilities: ['scripts.crud', 'configs.crud', 'libs.crud', 'bundles.crud', 'apps.list', 'logs.subscribe'],
             auth: { token },
           });
           this.devices = Array.isArray(helloRes?.devices) ? helloRes.devices : [];
@@ -205,6 +220,8 @@ export class XhmpClient extends EventEmitter {
       this.emit('configsChanged', params.deviceId);
     } else if (msg.method === 'libs.changed') {
       this.emit('libsChanged', params.deviceId);
+    } else if (msg.method === 'bundles.changed') {
+      this.emit('bundlesChanged', params.deviceId);
     } else if (msg.method === 'logs.entry') {
       this.emit('log', `[${params.deviceId || 'device'}] ${params.message || JSON.stringify(params)}`);
     }

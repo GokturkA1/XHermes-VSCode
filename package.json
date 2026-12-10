@@ -2,7 +2,7 @@
   "name": "xhermes-vscode",
   "displayName": "XHermes Remote",
   "description": "Remote script, dynamic library (.so) & target app manager for XHermes Android Xposed module over XHMP v1",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "GokturkA1",
   "repository": {
     "type": "git",
@@ -19,10 +19,12 @@
   "activationEvents": [
     "onView:xhermes.devices",
     "onView:xhermes.scripts",
+    "onView:xhermes.bundles",
     "onView:xhermes.libs",
     "onView:xhermes.configs",
     "onCommand:xhermes.connect",
-    "onCommand:xhermes.uploadLibrary"
+    "onCommand:xhermes.uploadLibrary",
+    "onCommand:xhermes.installBundle"
   ],
   "contributes": {
     "viewsContainers": {
@@ -43,6 +45,10 @@
         {
           "id": "xhermes.scripts",
           "name": "Scripts"
+        },
+        {
+          "id": "xhermes.bundles",
+          "name": "Modules (Bundles)"
         },
         {
           "id": "xhermes.libs",
@@ -107,6 +113,21 @@
         "command": "xhermes.deleteLibrary",
         "title": "XHermes: Delete Dynamic Library",
         "icon": "$(trash)"
+      },
+      {
+        "command": "xhermes.installBundle",
+        "title": "XHermes: Install Bundle (.zip / .xhermes)",
+        "icon": "$(package)"
+      },
+      {
+        "command": "xhermes.toggleBundle",
+        "title": "XHermes: Toggle Bundle Module",
+        "icon": "$(pass)"
+      },
+      {
+        "command": "xhermes.deleteBundle",
+        "title": "XHermes: Uninstall Bundle Module",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -118,12 +139,17 @@
         },
         {
           "command": "xhermes.refresh",
-          "when": "view == xhermes.devices || view == xhermes.scripts || view == xhermes.libs || view == xhermes.configs",
+          "when": "view == xhermes.devices || view == xhermes.scripts || view == xhermes.bundles || view == xhermes.libs || view == xhermes.configs",
           "group": "navigation"
         },
         {
           "command": "xhermes.createScript",
           "when": "view == xhermes.scripts",
+          "group": "navigation"
+        },
+        {
+          "command": "xhermes.installBundle",
+          "when": "view == xhermes.bundles",
           "group": "navigation"
         },
         {
@@ -136,6 +162,16 @@
         {
           "command": "xhermes.deleteScript",
           "when": "view == xhermes.scripts && viewItem == customScript",
+          "group": "inline"
+        },
+        {
+          "command": "xhermes.toggleBundle",
+          "when": "view == xhermes.bundles && viewItem == bundleModule",
+          "group": "inline"
+        },
+        {
+          "command": "xhermes.deleteBundle",
+          "when": "view == xhermes.bundles && viewItem == bundleModule",
           "group": "inline"
         },
         {
