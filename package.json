@@ -4,6 +4,10 @@
   "description": "Remote script, dynamic library (.so) & target app manager for XHermes Android Xposed module over XHMP v1",
   "version": "1.0.0",
   "publisher": "GokturkA1",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GokturkA1/XHermes-VSCode.git"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -162,6 +166,7 @@
   },
   "scripts": {
     "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
+    "package": "npx --yes @vscode/vsce package --no-dependencies",
     "typecheck": "tsc --noEmit",
     "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap --watch"
   },
