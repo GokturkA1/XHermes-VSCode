@@ -1,4 +1,3 @@
-import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
@@ -267,20 +266,36 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand('xhermes.uploadLibrary', async () => {
-      if (!selectedDeviceId) {
-        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+      const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
+      if (!targetDeviceId) {
+        vscode.window.showWarningMessage('Önce sunucuya bağlanıp bağlı bir Android cihaz seçin.');
         return;
       }
+      selectedDeviceId = targetDeviceId;
 
       const files = await vscode.window.showOpenDialog({
         canSelectMany: false,
+        canSelectFiles: true,
+        canSelectFolders: false,
         openLabel: 'Upload .so to Device',
-        filters: { 'Shared Libraries': ['so'] },
+        filters: {
+          'Shared Libraries': ['so'],
+          'All Files': ['*'],
+        },
       });
       if (!files || files.length === 0) return;
 
-      const filePath = files[0].fsPath;
-      const fileName = path.basename(filePath);
+      const fileUri = files[0];
+      const fileName = path.basename(fileUri.fsPath || fileUri.path);
+
+      const customNameInput = await vscode.window.showInputBox({
+        prompt: 'Kütüphane görünen adı (opsiyonel — boş bırakılırsa dosya adı kullanılır)',
+        placeHolder: fileName,
+        value: '',
+        ignoreFocusOut: true,
+      });
+      if (customNameInput === undefined) return;
+      const displayName = customNameInput.trim() || fileName;
 
       const stagePick = await vscode.window.showQuickPick(
         [
@@ -288,7 +303,10 @@ export function activate(context: vscode.ExtensionContext): void {
           { label: 'early (Application.attach sonrası, SoLoader öncesi)', value: 'early' as LibraryLoadStage },
           { label: 'after_bundle (JS bundle yüklendikten sonra)', value: 'after_bundle' as LibraryLoadStage },
         ],
-        { placeHolder: `${fileName} için yükleme aşamasını seçin` },
+        {
+          placeHolder: `${displayName} için yükleme aşamasını seçin`,
+          ignoreFocusOut: true,
+        },
       );
       if (!stagePick) return;
 
@@ -300,42 +318,58 @@ export function activate(context: vscode.ExtensionContext): void {
           { label: 'x86_64', value: 'x86_64' as LibraryAbi },
           { label: 'x86', value: 'x86' as LibraryAbi },
         ],
-        { placeHolder: 'Hedef ABI seçin' },
+        {
+          placeHolder: 'Hedef ABI seçin',
+          ignoreFocusOut: true,
+        },
       );
       if (!abiPick) return;
 
       const hermesExportHint = await vscode.window.showInputBox({
-        prompt: 'Hermes global/NativeModule export adı (opsiyonel, boş bırakılabilir)',
+        prompt: 'Hermes globalThis/NativeModule export adı (opsiyonel, boş bırakılabilir)',
         placeHolder: 'örn: MyNativePlugin',
+        ignoreFocusOut: true,
       });
+      if (hermesExportHint === undefined) return;
 
       try {
-        const rawBytes = await fs.readFile(filePath);
-        const base64Data = rawBytes.toString('base64');
-        const lib: DynamicLibrary = {
-          id: `lib-${Math.random().toString(36).substring(2, 9)}`,
-          name: fileName,
-          fileName,
-          abi: abiPick.value,
-          loadStage: stagePick.value,
-          enabled: true,
-          hermesExportHint: hermesExportHint?.trim() || undefined,
-        };
-
-        await client.request(
-          'libs.upload',
+        await vscode.window.withProgress(
           {
-            deviceId: selectedDeviceId,
-            lib,
-            base64Data,
+            location: vscode.ProgressLocation.Notification,
+            title: `XHermes: '${displayName}' cihaza yükleniyor...`,
+            cancellable: false,
           },
-          60000,
+          async () => {
+            const rawBytes = await vscode.workspace.fs.readFile(fileUri);
+            const base64Data = Buffer.from(rawBytes).toString('base64');
+            const lib: DynamicLibrary = {
+              id: `lib-${Math.random().toString(36).substring(2, 9)}`,
+              name: displayName,
+              fileName,
+              abi: abiPick.value,
+              loadStage: stagePick.value,
+              enabled: true,
+              hermesExportHint: hermesExportHint.trim() || undefined,
+            };
+
+            output.appendLine(`[Upload] Başlatıldı: ${displayName} (${fileName}, ${(rawBytes.byteLength / 1024).toFixed(1)} KB) -> ${targetDeviceId}`);
+            await client.request(
+              'libs.upload',
+              {
+                deviceId: targetDeviceId,
+                lib,
+                base64Data,
+              },
+              60000,
+            );
+            output.appendLine(`[Upload] Tamamlandı: ${displayName}`);
+          },
         );
-        output.appendLine(`[Upload] ${fileName} (${(rawBytes.length / 1024).toFixed(1)} KB) -> ${selectedDeviceId}`);
-        vscode.window.showInformationMessage(`'${fileName}' cihaza yüklendi (${stagePick.value}).`);
+        vscode.window.showInformationMessage(`'${displayName}' cihaza yüklendi (${stagePick.value}).`);
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`.so yüklenemedi: ${err.message}`);
+        output.appendLine(`[Upload Error] ${err?.message || err}`);
+        vscode.window.showErrorMessage(`.so yüklenemedi: ${err?.message || err}`);
       }
     }),
 
