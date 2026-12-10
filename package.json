@@ -1,0 +1,144 @@
+{
+  "name": "xhermes-vscode",
+  "displayName": "XHermes Remote",
+  "description": "Remote script & target app manager for XHermes Android Xposed module over XHMP v1",
+  "version": "0.6.0",
+  "publisher": "GokturkA1",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other",
+    "Debuggers"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:xhermes.devices",
+    "onView:xhermes.scripts",
+    "onView:xhermes.configs",
+    "onCommand:xhermes.connect"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "xhermes",
+          "title": "XHermes",
+          "icon": "media/xhermes.svg"
+        }
+      ]
+    },
+    "views": {
+      "xhermes": [
+        {
+          "id": "xhermes.devices",
+          "name": "Connected Devices"
+        },
+        {
+          "id": "xhermes.scripts",
+          "name": "Scripts"
+        },
+        {
+          "id": "xhermes.configs",
+          "name": "Target Apps"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "xhermes.connect",
+        "title": "XHermes: Connect to Remote Server",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "xhermes.disconnect",
+        "title": "XHermes: Disconnect",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "xhermes.refresh",
+        "title": "XHermes: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "xhermes.selectDevice",
+        "title": "XHermes: Select Device"
+      },
+      {
+        "command": "xhermes.openScript",
+        "title": "XHermes: Open Script"
+      },
+      {
+        "command": "xhermes.createScript",
+        "title": "XHermes: New Script",
+        "icon": "$(add)"
+      },
+      {
+        "command": "xhermes.deleteScript",
+        "title": "XHermes: Delete Script",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "xhermes.toggleConfigEnabled",
+        "title": "XHermes: Toggle Target App Enabled",
+        "icon": "$(pass)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "xhermes.connect",
+          "when": "view == xhermes.devices",
+          "group": "navigation"
+        },
+        {
+          "command": "xhermes.refresh",
+          "when": "view == xhermes.devices || view == xhermes.scripts || view == xhermes.configs",
+          "group": "navigation"
+        },
+        {
+          "command": "xhermes.createScript",
+          "when": "view == xhermes.scripts",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "xhermes.deleteScript",
+          "when": "view == xhermes.scripts && viewItem == customScript",
+          "group": "inline"
+        },
+        {
+          "command": "xhermes.toggleConfigEnabled",
+          "when": "view == xhermes.configs && viewItem == targetConfig",
+          "group": "inline"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "XHermes",
+      "properties": {
+        "xhermes.serverUrl": {
+          "type": "string",
+          "default": "ws://127.0.0.1:8787",
+          "description": "XHermes-Remote-Server WebSocket URL (ws:// or wss://)"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
+    "typecheck": "tsc --noEmit",
+    "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap --watch"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.90.0",
+    "@types/ws": "^8.5.14",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.8.3"
+  }
+}

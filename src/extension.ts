@@ -1,0 +1,257 @@
+import * as vscode from 'vscode';
+import {
+  buildScriptUri,
+  XHERMES_SCHEME,
+  XHermesFileSystemProvider,
+} from './fs/xhermesFileSystem';
+import {
+  DeviceSummary,
+  PackageConfig,
+  SavedScript,
+  XhmpClient,
+} from './protocol/xhmpClient';
+import {
+  ConfigsTreeProvider,
+  ConfigTreeItem,
+  DevicesTreeProvider,
+  ScriptsTreeProvider,
+  ScriptTreeItem,
+} from './views/xhermesTreeProvider';
+
+const SECRET_TOKEN_KEY = 'xhermes.authToken';
+
+export function activate(context: vscode.ExtensionContext): void {
+  const output = vscode.window.createOutputChannel('XHermes');
+  const client = new XhmpClient();
+
+  let selectedDeviceId: string | null = null;
+
+  const devicesProvider = new DevicesTreeProvider();
+  const scriptsProvider = new ScriptsTreeProvider();
+  const configsProvider = new ConfigsTreeProvider();
+
+  const fsProvider = new XHermesFileSystemProvider(client, (deviceId, script) => {
+    output.appendLine(`[Sync] Kaydedildi: ${script.name} -> ${deviceId}`);
+    vscode.window.setStatusBarMessage(`XHermes: '${script.name}' cihaza senkronize edildi`, 3000);
+  });
+
+  const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+  statusBar.command = 'xhermes.connect';
+  statusBar.text = '$(plug) XHermes: Disconnected';
+  statusBar.tooltip = 'XHermes Remote Server bağlantısını yapılandır';
+  statusBar.show();
+
+  const updateStatusBar = () => {
+    const state = client.getState();
+    const count = client.getDevices().length;
+    if (state === 'connected') {
+      statusBar.text = `$(radio-tower) XHermes: ${count} cihaz`;
+    } else if (state === 'connecting') {
+      statusBar.text = '$(sync~spin) XHermes: Bağlanıyor...';
+    } else {
+      statusBar.text = '$(plug) XHermes: Bağlı Değil';
+    }
+  };
+
+  const refreshSelectedDeviceData = async () => {
+    const devices = client.getDevices();
+    if (selectedDeviceId && !devices.some((d) => d.deviceId === selectedDeviceId)) {
+      selectedDeviceId = null;
+    }
+    if (!selectedDeviceId && devices.length > 0) {
+      selectedDeviceId = devices[0].deviceId;
+    }
+    devicesProvider.update(devices, selectedDeviceId);
+
+    if (!selectedDeviceId || client.getState() !== 'connected') {
+      scriptsProvider.update(null, []);
+      configsProvider.update(null, []);
+      return;
+    }
+
+    try {
+      const [scriptsRes, configsRes] = await Promise.all([
+        client.request<{ scripts: SavedScript[] }>('scripts.list', { deviceId: selectedDeviceId }),
+        client.request<{ configs: PackageConfig[] }>('configs.list', { deviceId: selectedDeviceId }),
+      ]);
+
+      const scripts = scriptsRes?.scripts ?? [];
+      const configs = configsRes?.configs ?? [];
+      scripts.forEach((sc) => fsProvider.cacheScript(selectedDeviceId!, sc));
+
+      scriptsProvider.update(selectedDeviceId, scripts);
+      configsProvider.update(selectedDeviceId, configs);
+    } catch (err: any) {
+      output.appendLine(`[Error] Veri yenilenemedi: ${err.message}`);
+    }
+  };
+
+  client.on('stateChanged', () => updateStatusBar());
+  client.on('log', (msg: string) => output.appendLine(msg));
+  client.on('devicesChanged', (devices: DeviceSummary[]) => {
+    updateStatusBar();
+    devicesProvider.update(devices, selectedDeviceId);
+    refreshSelectedDeviceData();
+  });
+  client.on('scriptsChanged', (deviceId: string) => {
+    if (deviceId === selectedDeviceId) refreshSelectedDeviceData();
+  });
+  client.on('configsChanged', (deviceId: string) => {
+    if (deviceId === selectedDeviceId) refreshSelectedDeviceData();
+  });
+
+  context.subscriptions.push(
+    output,
+    statusBar,
+    vscode.workspace.registerFileSystemProvider(XHERMES_SCHEME, fsProvider, {
+      isCaseSensitive: true,
+    }),
+    vscode.window.registerTreeDataProvider('xhermes.devices', devicesProvider),
+    vscode.window.registerTreeDataProvider('xhermes.scripts', scriptsProvider),
+    vscode.window.registerTreeDataProvider('xhermes.configs', configsProvider),
+
+    vscode.commands.registerCommand('xhermes.connect', async () => {
+      const cfg = vscode.workspace.getConfiguration('xhermes');
+      const currentUrl = cfg.get<string>('serverUrl', 'ws://127.0.0.1:8787');
+      const serverUrl = await vscode.window.showInputBox({
+        prompt: 'XHermes-Remote-Server adresini girin (ws:// veya wss://)',
+        value: currentUrl,
+        ignoreFocusOut: true,
+      });
+      if (!serverUrl) return;
+
+      const savedToken = (await context.secrets.get(SECRET_TOKEN_KEY)) || '';
+      const token = await vscode.window.showInputBox({
+        prompt: 'XHermes Auth Token (XHERMES_TOKEN)',
+        value: savedToken,
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (!token) return;
+
+      await cfg.update('serverUrl', serverUrl, vscode.ConfigurationTarget.Global);
+      await context.secrets.store(SECRET_TOKEN_KEY, token);
+
+      try {
+        const devices = await client.connect(serverUrl, token);
+        output.appendLine(`[Connected] ${serverUrl} (${devices.length} cihaz)`);
+        vscode.window.showInformationMessage(
+          `XHermes Remote Server bağlantısı kuruldu (${devices.length} bağlı cihaz).`,
+        );
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        output.appendLine(`[Connect Error] ${err.message}`);
+        vscode.window.showErrorMessage(`XHermes bağlantı hatası: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.disconnect', () => {
+      client.disconnect();
+      vscode.window.showInformationMessage('XHermes bağlantısı kesildi.');
+    }),
+
+    vscode.commands.registerCommand('xhermes.refresh', async () => {
+      if (client.getState() !== 'connected') {
+        vscode.window.showWarningMessage('Önce XHermes sunucusuna bağlanın.');
+        return;
+      }
+      try {
+        const res = await client.request<{ devices: DeviceSummary[] }>('devices.list');
+        devicesProvider.update(res?.devices ?? [], selectedDeviceId);
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Yenileme hatası: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.selectDevice', async (deviceId: string) => {
+      selectedDeviceId = deviceId;
+      await refreshSelectedDeviceData();
+    }),
+
+    vscode.commands.registerCommand('xhermes.openScript', async (item: ScriptTreeItem) => {
+      if (!item?.script) return;
+      const uri = buildScriptUri(item.deviceId, item.script);
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.languages.setTextDocumentLanguage(doc, 'javascript');
+      await vscode.window.showTextDocument(doc, { preview: false });
+    }),
+
+    vscode.commands.registerCommand('xhermes.createScript', async () => {
+      if (!selectedDeviceId) {
+        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+        return;
+      }
+      const name = await vscode.window.showInputBox({ prompt: 'Yeni script adı' });
+      if (!name?.trim()) return;
+
+      const typePick = await vscode.window.showQuickPick(
+        [
+          { label: 'Pre-Script (Orijinal bundle öncesi)', value: 'pre' as const },
+          { label: 'Post-Script (Orijinal bundle sonrası)', value: 'post' as const },
+        ],
+        { placeHolder: 'Script tipini seçin' },
+      );
+      if (!typePick) return;
+
+      const newScript: SavedScript = {
+        id: `script-custom-${Math.random().toString(36).substring(2, 9)}`,
+        name: name.trim(),
+        type: typePick.value,
+        code: `// ${name.trim()} (${typePick.value})\nconsole.log("[XHermes] ${name.trim()} loaded");\n`,
+      };
+
+      try {
+        await client.request('scripts.upsert', {
+          deviceId: selectedDeviceId,
+          script: newScript,
+        });
+        await refreshSelectedDeviceData();
+        const uri = buildScriptUri(selectedDeviceId, newScript);
+        const doc = await vscode.workspace.openTextDocument(uri);
+        await vscode.languages.setTextDocumentLanguage(doc, 'javascript');
+        await vscode.window.showTextDocument(doc, { preview: false });
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Script oluşturulamadı: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.deleteScript', async (item: ScriptTreeItem) => {
+      if (!item?.script) return;
+      const confirm = await vscode.window.showWarningMessage(
+        `'${item.script.name}' scripti cihazdan kalıcı olarak silinsin mi?`,
+        { modal: true },
+        'Sil',
+      );
+      if (confirm !== 'Sil') return;
+      try {
+        await client.request('scripts.delete', {
+          deviceId: item.deviceId,
+          id: item.script.id,
+        });
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Script silinemedi: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.toggleConfigEnabled', async (item: ConfigTreeItem) => {
+      if (!item?.config) return;
+      try {
+        await client.request('configs.toggle', {
+          deviceId: item.deviceId,
+          id: item.config.id,
+          field: 'enabled',
+          value: !item.config.enabled,
+        });
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Hedef uygulama güncellenemedi: ${err.message}`);
+      }
+    }),
+  );
+
+  context.subscriptions.push({ dispose: () => client.disconnect() });
+}
+
+export function deactivate(): void {}
