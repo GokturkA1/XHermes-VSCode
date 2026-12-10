@@ -19,6 +19,22 @@ export interface SavedScript {
   type: 'pre' | 'post';
 }
 
+export type LibraryLoadStage = 'early' | 'before_bundle' | 'after_bundle';
+export type LibraryAbi = 'any' | 'arm64-v8a' | 'armeabi-v7a' | 'x86_64' | 'x86';
+
+export interface DynamicLibrary {
+  id: string;
+  name: string;
+  fileName: string;
+  abi: LibraryAbi;
+  loadStage: LibraryLoadStage;
+  enabled: boolean;
+  sizeBytes?: number;
+  sha256?: string;
+  sourcePath?: string;
+  hermesExportHint?: string;
+}
+
 export interface PackageConfig {
   id: string;
   targetPackage: string;
@@ -32,6 +48,8 @@ export interface PackageConfig {
   enableWebViewDebugging: boolean;
   webViewUrl: string;
   hollowProcess: boolean;
+  dynamicLibrariesEnabled?: boolean;
+  dynamicLibraryIds?: string[];
 }
 
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected';
@@ -82,7 +100,7 @@ export class XhmpClient extends EventEmitter {
             protocolVersion: '1.0',
             role: 'client',
             clientName: 'XHermes-VSCode',
-            capabilities: ['scripts.crud', 'configs.crud', 'apps.list', 'logs.subscribe'],
+            capabilities: ['scripts.crud', 'configs.crud', 'libs.crud', 'apps.list', 'logs.subscribe'],
             auth: { token },
           });
           this.devices = Array.isArray(helloRes?.devices) ? helloRes.devices : [];
@@ -185,6 +203,8 @@ export class XhmpClient extends EventEmitter {
       this.emit('scriptsChanged', params.deviceId);
     } else if (msg.method === 'configs.changed') {
       this.emit('configsChanged', params.deviceId);
+    } else if (msg.method === 'libs.changed') {
+      this.emit('libsChanged', params.deviceId);
     } else if (msg.method === 'logs.entry') {
       this.emit('log', `[${params.deviceId || 'device'}] ${params.message || JSON.stringify(params)}`);
     }

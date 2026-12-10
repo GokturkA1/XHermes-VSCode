@@ -1,8 +1,8 @@
 {
   "name": "xhermes-vscode",
   "displayName": "XHermes Remote",
-  "description": "Remote script & target app manager for XHermes Android Xposed module over XHMP v1",
-  "version": "0.6.0",
+  "description": "Remote script, dynamic library (.so) & target app manager for XHermes Android Xposed module over XHMP v1",
+  "version": "1.0.0",
   "publisher": "GokturkA1",
   "engines": {
     "vscode": "^1.90.0"
@@ -37,6 +37,10 @@
         {
           "id": "xhermes.scripts",
           "name": "Scripts"
+        },
+        {
+          "id": "xhermes.libs",
+          "name": "Dynamic Libraries (.so)"
         },
         {
           "id": "xhermes.configs",
@@ -82,6 +86,21 @@
         "command": "xhermes.toggleConfigEnabled",
         "title": "XHermes: Toggle Target App Enabled",
         "icon": "$(pass)"
+      },
+      {
+        "command": "xhermes.uploadLibrary",
+        "title": "XHermes: Upload Dynamic Library (.so)",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "xhermes.toggleLibrary",
+        "title": "XHermes: Toggle Dynamic Library",
+        "icon": "$(pass)"
+      },
+      {
+        "command": "xhermes.deleteLibrary",
+        "title": "XHermes: Delete Dynamic Library",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -93,12 +112,17 @@
         },
         {
           "command": "xhermes.refresh",
-          "when": "view == xhermes.devices || view == xhermes.scripts || view == xhermes.configs",
+          "when": "view == xhermes.devices || view == xhermes.scripts || view == xhermes.libs || view == xhermes.configs",
           "group": "navigation"
         },
         {
           "command": "xhermes.createScript",
           "when": "view == xhermes.scripts",
+          "group": "navigation"
+        },
+        {
+          "command": "xhermes.uploadLibrary",
+          "when": "view == xhermes.libs",
           "group": "navigation"
         }
       ],
@@ -111,6 +135,16 @@
         {
           "command": "xhermes.toggleConfigEnabled",
           "when": "view == xhermes.configs && viewItem == targetConfig",
+          "group": "inline"
+        },
+        {
+          "command": "xhermes.toggleLibrary",
+          "when": "view == xhermes.libs && viewItem == dynamicLibrary",
+          "group": "inline"
+        },
+        {
+          "command": "xhermes.deleteLibrary",
+          "when": "view == xhermes.libs && viewItem == dynamicLibrary",
           "group": "inline"
         }
       ]

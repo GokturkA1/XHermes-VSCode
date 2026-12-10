@@ -1,3 +1,5 @@
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
   buildScriptUri,
@@ -6,6 +8,9 @@ import {
 } from './fs/xhermesFileSystem';
 import {
   DeviceSummary,
+  DynamicLibrary,
+  LibraryAbi,
+  LibraryLoadStage,
   PackageConfig,
   SavedScript,
   XhmpClient,
@@ -14,6 +19,8 @@ import {
   ConfigsTreeProvider,
   ConfigTreeItem,
   DevicesTreeProvider,
+  LibrariesTreeProvider,
+  LibraryTreeItem,
   ScriptsTreeProvider,
   ScriptTreeItem,
 } from './views/xhermesTreeProvider';
@@ -28,6 +35,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const devicesProvider = new DevicesTreeProvider();
   const scriptsProvider = new ScriptsTreeProvider();
+  const libsProvider = new LibrariesTreeProvider();
   const configsProvider = new ConfigsTreeProvider();
 
   const fsProvider = new XHermesFileSystemProvider(client, (deviceId, script) => {
@@ -65,21 +73,25 @@ export function activate(context: vscode.ExtensionContext): void {
 
     if (!selectedDeviceId || client.getState() !== 'connected') {
       scriptsProvider.update(null, []);
+      libsProvider.update(null, []);
       configsProvider.update(null, []);
       return;
     }
 
     try {
-      const [scriptsRes, configsRes] = await Promise.all([
+      const [scriptsRes, configsRes, libsRes] = await Promise.all([
         client.request<{ scripts: SavedScript[] }>('scripts.list', { deviceId: selectedDeviceId }),
         client.request<{ configs: PackageConfig[] }>('configs.list', { deviceId: selectedDeviceId }),
+        client.request<{ libs: DynamicLibrary[] }>('libs.list', { deviceId: selectedDeviceId }).catch(() => ({ libs: [] })),
       ]);
 
       const scripts = scriptsRes?.scripts ?? [];
       const configs = configsRes?.configs ?? [];
+      const libs = libsRes?.libs ?? [];
       scripts.forEach((sc) => fsProvider.cacheScript(selectedDeviceId!, sc));
 
       scriptsProvider.update(selectedDeviceId, scripts);
+      libsProvider.update(selectedDeviceId, libs);
       configsProvider.update(selectedDeviceId, configs);
     } catch (err: any) {
       output.appendLine(`[Error] Veri yenilenemedi: ${err.message}`);
@@ -99,6 +111,9 @@ export function activate(context: vscode.ExtensionContext): void {
   client.on('configsChanged', (deviceId: string) => {
     if (deviceId === selectedDeviceId) refreshSelectedDeviceData();
   });
+  client.on('libsChanged', (deviceId: string) => {
+    if (deviceId === selectedDeviceId) refreshSelectedDeviceData();
+  });
 
   context.subscriptions.push(
     output,
@@ -108,6 +123,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.window.registerTreeDataProvider('xhermes.devices', devicesProvider),
     vscode.window.registerTreeDataProvider('xhermes.scripts', scriptsProvider),
+    vscode.window.registerTreeDataProvider('xhermes.libs', libsProvider),
     vscode.window.registerTreeDataProvider('xhermes.configs', configsProvider),
 
     vscode.commands.registerCommand('xhermes.connect', async () => {
@@ -247,6 +263,111 @@ export function activate(context: vscode.ExtensionContext): void {
         await refreshSelectedDeviceData();
       } catch (err: any) {
         vscode.window.showErrorMessage(`Hedef uygulama güncellenemedi: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.uploadLibrary', async () => {
+      if (!selectedDeviceId) {
+        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+        return;
+      }
+
+      const files = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        openLabel: 'Upload .so to Device',
+        filters: { 'Shared Libraries': ['so'] },
+      });
+      if (!files || files.length === 0) return;
+
+      const filePath = files[0].fsPath;
+      const fileName = path.basename(filePath);
+
+      const stagePick = await vscode.window.showQuickPick(
+        [
+          { label: 'before_bundle (Önerilen - Hermes/JSI öncesi)', value: 'before_bundle' as LibraryLoadStage },
+          { label: 'early (Application.attach sonrası, SoLoader öncesi)', value: 'early' as LibraryLoadStage },
+          { label: 'after_bundle (JS bundle yüklendikten sonra)', value: 'after_bundle' as LibraryLoadStage },
+        ],
+        { placeHolder: `${fileName} için yükleme aşamasını seçin` },
+      );
+      if (!stagePick) return;
+
+      const abiPick = await vscode.window.showQuickPick(
+        [
+          { label: 'any (Otomatik / Tüm ABI)', value: 'any' as LibraryAbi },
+          { label: 'arm64-v8a', value: 'arm64-v8a' as LibraryAbi },
+          { label: 'armeabi-v7a', value: 'armeabi-v7a' as LibraryAbi },
+          { label: 'x86_64', value: 'x86_64' as LibraryAbi },
+          { label: 'x86', value: 'x86' as LibraryAbi },
+        ],
+        { placeHolder: 'Hedef ABI seçin' },
+      );
+      if (!abiPick) return;
+
+      const hermesExportHint = await vscode.window.showInputBox({
+        prompt: 'Hermes global/NativeModule export adı (opsiyonel, boş bırakılabilir)',
+        placeHolder: 'örn: MyNativePlugin',
+      });
+
+      try {
+        const rawBytes = await fs.readFile(filePath);
+        const base64Data = rawBytes.toString('base64');
+        const lib: DynamicLibrary = {
+          id: `lib-${Math.random().toString(36).substring(2, 9)}`,
+          name: fileName,
+          fileName,
+          abi: abiPick.value,
+          loadStage: stagePick.value,
+          enabled: true,
+          hermesExportHint: hermesExportHint?.trim() || undefined,
+        };
+
+        await client.request(
+          'libs.upload',
+          {
+            deviceId: selectedDeviceId,
+            lib,
+            base64Data,
+          },
+          60000,
+        );
+        output.appendLine(`[Upload] ${fileName} (${(rawBytes.length / 1024).toFixed(1)} KB) -> ${selectedDeviceId}`);
+        vscode.window.showInformationMessage(`'${fileName}' cihaza yüklendi (${stagePick.value}).`);
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`.so yüklenemedi: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.toggleLibrary', async (item: LibraryTreeItem) => {
+      if (!item?.lib) return;
+      try {
+        await client.request('libs.upsert', {
+          deviceId: item.deviceId,
+          lib: { ...item.lib, enabled: !item.lib.enabled },
+        });
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Kütüphane güncellenemedi: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.deleteLibrary', async (item: LibraryTreeItem) => {
+      if (!item?.lib) return;
+      const confirm = await vscode.window.showWarningMessage(
+        `'${item.lib.name}' kütüphanesi cihazdan silinsin mi?`,
+        { modal: true },
+        'Sil',
+      );
+      if (confirm !== 'Sil') return;
+      try {
+        await client.request('libs.delete', {
+          deviceId: item.deviceId,
+          id: item.lib.id,
+        });
+        await refreshSelectedDeviceData();
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Kütüphane silinemedi: ${err.message}`);
       }
     }),
   );

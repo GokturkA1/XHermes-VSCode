@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { DeviceSummary, PackageConfig, SavedScript } from '../protocol/xhmpClient';
+import { DeviceSummary, DynamicLibrary, PackageConfig, SavedScript } from '../protocol/xhmpClient';
 
 export class DeviceTreeItem extends vscode.TreeItem {
   constructor(public readonly device: DeviceSummary, isSelected: boolean) {
@@ -93,6 +93,49 @@ export class ScriptsTreeProvider implements vscode.TreeDataProvider<ScriptTreeIt
   getChildren(): ScriptTreeItem[] {
     if (!this.deviceId) return [];
     return this.scripts.map((sc) => new ScriptTreeItem(this.deviceId!, sc));
+  }
+}
+
+export class LibraryTreeItem extends vscode.TreeItem {
+  constructor(public readonly deviceId: string, public readonly lib: DynamicLibrary) {
+    super(lib.name, vscode.TreeItemCollapsibleState.None);
+    const sizeLabel = lib.sizeBytes ? `${(lib.sizeBytes / 1024).toFixed(1)} KB` : '';
+    this.description = [
+      lib.enabled ? 'Aktif' : 'Pasif',
+      lib.loadStage,
+      `ABI:${lib.abi}`,
+      sizeLabel,
+    ]
+      .filter(Boolean)
+      .join(' • ');
+    this.tooltip = `${lib.name} (${lib.fileName})\nStage: ${lib.loadStage}\nABI: ${lib.abi}${
+      lib.hermesExportHint ? `\nHermes Export: ${lib.hermesExportHint}` : ''
+    }`;
+    this.contextValue = 'dynamicLibrary';
+    this.iconPath = new vscode.ThemeIcon(lib.enabled ? 'library' : 'circle-slash');
+  }
+}
+
+export class LibrariesTreeProvider implements vscode.TreeDataProvider<LibraryTreeItem> {
+  private readonly emitter = new vscode.EventEmitter<LibraryTreeItem | undefined>();
+  public readonly onDidChangeTreeData = this.emitter.event;
+
+  private deviceId: string | null = null;
+  private libs: DynamicLibrary[] = [];
+
+  public update(deviceId: string | null, libs: DynamicLibrary[]): void {
+    this.deviceId = deviceId;
+    this.libs = libs;
+    this.emitter.fire(undefined);
+  }
+
+  getTreeItem(element: LibraryTreeItem): vscode.TreeItem {
+    return element;
+  }
+
+  getChildren(): LibraryTreeItem[] {
+    if (!this.deviceId) return [];
+    return this.libs.map((l) => new LibraryTreeItem(this.deviceId!, l));
   }
 }
 
