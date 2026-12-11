@@ -2,7 +2,8 @@
   "name": "xhermes-vscode",
   "displayName": "XHermes Remote",
   "description": "Remote script, dynamic library (.so) & target app manager for XHermes Android Xposed module over XHMP v1",
-  "version": "1.2.1",
+  "version": "1.2.2",
+  "license": "GPL-3.0-or-later",
   "publisher": "GokturkA1",
   "repository": {
     "type": "git",
@@ -205,6 +206,7 @@
   "scripts": {
     "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
     "package": "npx --yes @vscode/vsce package --no-dependencies",
+    "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap --watch"
   },
@@ -216,6 +218,7 @@
     "@types/vscode": "^1.90.0",
     "@types/ws": "^8.5.14",
     "esbuild": "^0.24.2",
+    "tsx": "^4.19.2",
     "typescript": "^5.8.3"
   }
 }

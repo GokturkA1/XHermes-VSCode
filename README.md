@@ -1,4 +1,4 @@
-# XHermes-VSCode (v1.2.1)
+# XHermes-VSCode (v1.2.2)
 
 **XHermes** Android React Native (Hermes/JSC) Xposed modülü için uzak betik, hedef uygulama, bundle modül paketi (`.zip`/`.xhermes`) ve dynamic library (`.so`) yönetimi sağlayan **Visual Studio Code** uzantısı.
 
@@ -38,6 +38,7 @@
 ```bash
 npm install
 npm run typecheck
+npm test
 npm run build
 npm run package
 ```

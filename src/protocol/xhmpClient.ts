@@ -260,7 +260,7 @@ export class XhmpClient extends EventEmitter {
     this.emit('stateChanged', next);
   }
 
-  private normalizeClientWsUrl(input: string): string {
+  public normalizeClientWsUrl(input: string): string {
     let url = input.trim();
     const qIdx = url.search(/[?#]/);
     if (qIdx !== -1) {
