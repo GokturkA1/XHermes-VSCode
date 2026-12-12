@@ -26,6 +26,11 @@ import {
   ScriptsTreeProvider,
   ScriptTreeItem,
 } from './views/xhermesTreeProvider';
+import {
+  openAppsManagerPanel,
+  openBundleDetailPanel,
+  openLibraryDetailPanel,
+} from './views/detailPanels';
 
 const SECRET_TOKEN_KEY = 'xhermes.authToken';
 
@@ -34,6 +39,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const client = new XhmpClient();
 
   let selectedDeviceId: string | null = null;
+  let latestScripts: SavedScript[] = [];
+  let latestConfigs: PackageConfig[] = [];
 
   const devicesProvider = new DevicesTreeProvider();
   const scriptsProvider = new ScriptsTreeProvider();
@@ -75,6 +82,8 @@ export function activate(context: vscode.ExtensionContext): void {
     devicesProvider.update(devices, selectedDeviceId);
 
     if (!selectedDeviceId || client.getState() !== 'connected') {
+      latestScripts = [];
+      latestConfigs = [];
       scriptsProvider.update(null, []);
       bundlesProvider.update(null, []);
       libsProvider.update(null, []);
@@ -94,6 +103,8 @@ export function activate(context: vscode.ExtensionContext): void {
       const configs = configsRes?.configs ?? [];
       const libs = libsRes?.libs ?? [];
       const bundles = bundlesRes?.bundles ?? [];
+      latestScripts = scripts;
+      latestConfigs = configs;
       scripts.forEach((sc) => fsProvider.cacheScript(selectedDeviceId!, sc));
 
       scriptsProvider.update(selectedDeviceId, scripts);
@@ -506,6 +517,33 @@ export function activate(context: vscode.ExtensionContext): void {
       } catch (err: any) {
         vscode.window.showErrorMessage(`Modül kaldırılamadı: ${err.message}`);
       }
+    }),
+
+    vscode.commands.registerCommand('xhermes.inspectBundle', async (item?: BundleTreeItem) => {
+      if (!item?.bundle) return;
+      openBundleDetailPanel(client, item.deviceId, item.bundle, refreshSelectedDeviceData);
+    }),
+
+    vscode.commands.registerCommand('xhermes.inspectLibrary', async (item?: LibraryTreeItem) => {
+      if (!item?.lib) return;
+      await openLibraryDetailPanel(client, item.deviceId, item.lib, refreshSelectedDeviceData);
+    }),
+
+    vscode.commands.registerCommand('xhermes.openAppsManager', async (item?: ConfigTreeItem) => {
+      const targetDeviceId = item?.deviceId ?? selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
+      if (!targetDeviceId) {
+        vscode.window.showWarningMessage('Önce sunucuya bağlanıp bağlı bir Android cihaz seçin.');
+        return;
+      }
+      selectedDeviceId = targetDeviceId;
+      await openAppsManagerPanel(
+        client,
+        targetDeviceId,
+        latestConfigs,
+        latestScripts,
+        item?.config?.id ?? null,
+        refreshSelectedDeviceData,
+      );
     }),
   );
 

@@ -1,4 +1,4 @@
-# XHermes-VSCode (v1.2.5)
+# XHermes-VSCode (v1.3.0)
 
 **XHermes** Android React Native (Hermes/JSC) Xposed modülü için uzak betik, hedef uygulama, bundle modül paketi (`.zip`/`.xhermes`) ve dynamic library (`.so`) yönetimi sağlayan **Visual Studio Code** uzantısı.
 
@@ -11,9 +11,9 @@
 - **XHermes Activity Bar Görünümleri**:
   - **Connected Devices**: `XHermes-Remote-Server` üzerinden bağlı Android cihazları listeler ve aktif cihaz seçimi sağlar.
   - **Scripts**: Pre/Post betikleri listeler, yeni betik oluşturur, düzenler ve siler.
-  - **Dynamic Libraries (`.so`)**: Bilgisayarınızdan `.so` dosyası seçip isteğe bağlı özel ad, yükleme aşaması (`early`, `before_bundle`, `after_bundle`), hedef ABI ve opsiyonel Hermes export adı ile doğrudan telefona yükler; aktif/pasif yapma ve silme işlemlerini destekler.
-  - **Modules (Bundles)**: Bilgisayarınızdan `.zip` / `.xhermes` bundle paketlerini seçip doğrudan cihaza kurar; aktif/pasif yapma ve kaldırma işlemlerini destekler.
-  - **Target Apps**: Hedef uygulamaların aktiflik durumunu tek tıkla açıp kapatır.
+  - **Dynamic Libraries (`.so`)**: Bilgisayarınızdan `.so` dosyası seçip isteğe bağlı özel ad, yükleme aşaması (`early`, `before_bundle`, `after_bundle`), hedef ABI ve opsiyonel Hermes export adı ile doğrudan telefona yükler; bir kütüphaneye tıklandığında metadata ve **ELF Dışa Aktarılan Semboller (`.dynsym`)** panelini (arama + tek tıkla `globalThis.__XHermes.bind(...)` kopyalama) açar.
+  - **Modules (Bundles)**: Bilgisayarınızdan `.zip` / `.xhermes` bundle paketlerini seçip doğrudan cihaza kurar; bir modüle tıklandığında detaylı **Modül İnceleme Paneli** (metadata, hedef ayarlar, gömülü `.so` listesi, Pre/Post betikler, aç/kapat ve kaldır) açılır.
+  - **Target Apps**: Telefondaki yüklü uygulamaları (RN filtresi + arama + tek tıkla ekle/aç/kapat) listeleyen ve her hedef uygulamanın ayarlarını (LSPosed durumu, Block/WebView/Hollow, Pre/Post betik seçimi) yöneten **Cihaz Uygulamaları Paneli** (`$(device-mobile)`).
 - **Durum Çubuğu & Output Channel**:
   - Bağlı cihaz sayısını alt çubukta canlı gösterir ve tüm bağlantı/senkronizasyon/yükleme olaylarını `XHermes` çıkış kanalına yazar.
 - **Güvenli Token Saklama**: `XHERMES_TOKEN` bilgisi VS Code `SecretStorage` içinde saklanır.

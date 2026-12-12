@@ -44,8 +44,8 @@ export class ConfigTreeItem extends vscode.TreeItem {
     this.contextValue = 'targetConfig';
     this.iconPath = new vscode.ThemeIcon(config.enabled ? 'check' : 'circle-slash');
     this.command = {
-      command: 'xhermes.toggleConfigEnabled',
-      title: 'Toggle Enabled',
+      command: 'xhermes.openAppsManager',
+      title: 'Inspect Target App',
       arguments: [this],
     };
   }
@@ -113,6 +113,11 @@ export class LibraryTreeItem extends vscode.TreeItem {
     }`;
     this.contextValue = 'dynamicLibrary';
     this.iconPath = new vscode.ThemeIcon(lib.enabled ? 'library' : 'circle-slash');
+    this.command = {
+      command: 'xhermes.inspectLibrary',
+      title: 'Inspect Library',
+      arguments: [this],
+    };
   }
 }
 
@@ -148,6 +153,11 @@ export class BundleTreeItem extends vscode.TreeItem {
     }`;
     this.contextValue = 'bundleModule';
     this.iconPath = new vscode.ThemeIcon(bundle.enabled ? 'package' : 'circle-slash');
+    this.command = {
+      command: 'xhermes.inspectBundle',
+      title: 'Inspect Bundle',
+      arguments: [this],
+    };
   }
 }
 

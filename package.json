@@ -2,7 +2,7 @@
   "name": "xhermes-vscode",
   "displayName": "XHermes Remote",
   "description": "Remote script, dynamic library (.so) & target app manager for XHermes Android Xposed module over XHMP v1",
-  "version": "1.2.5",
+  "version": "1.3.0",
   "icon": "media/icon.png",
   "license": "GPL-3.0-or-later",
   "publisher": "GokturkA1",
@@ -130,6 +130,21 @@
         "command": "xhermes.deleteBundle",
         "title": "XHermes: Uninstall Bundle Module",
         "icon": "$(trash)"
+      },
+      {
+        "command": "xhermes.inspectBundle",
+        "title": "XHermes: Inspect Bundle Module",
+        "icon": "$(info)"
+      },
+      {
+        "command": "xhermes.inspectLibrary",
+        "title": "XHermes: Inspect Library & ELF Symbols",
+        "icon": "$(symbol-method)"
+      },
+      {
+        "command": "xhermes.openAppsManager",
+        "title": "XHermes: Manage Installed Device Apps",
+        "icon": "$(device-mobile)"
       }
     ],
     "menus": {
@@ -157,6 +172,11 @@
         {
           "command": "xhermes.uploadLibrary",
           "when": "view == xhermes.libs",
+          "group": "navigation"
+        },
+        {
+          "command": "xhermes.openAppsManager",
+          "when": "view == xhermes.configs",
           "group": "navigation"
         }
       ],
