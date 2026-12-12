@@ -346,6 +346,7 @@ export async function openAppsManagerPanel(
             <h2 style="margin:0">Hedef: ${esc(activeCfg.targetPackage)}</h2>
             <div class="row">
               <span class="pill ${hooked.includes(activeCfg.targetPackage) ? 'ok' : 'err'}">${hooked.includes(activeCfg.targetPackage) ? 'LSP ✓' : 'Kapsam Dışı'}</span>
+              <button class="secondary" onclick="post('restartApp', { packageName: '${esc(activeCfg.targetPackage)}' })">↻ Yeniden Başlat</button>
               <button class="danger" onclick="post('deleteCfg', { id: '${esc(activeCfg.id)}' })">Kaldır</button>
             </div>
           </div>
@@ -475,6 +476,14 @@ export async function openAppsManagerPanel(
         configs = configs.map((c) => (c.id === msg.id ? updated : c));
         await onChanged();
         renderHtml();
+      } else if (msg.cmd === 'restartApp') {
+        const res = await client.request<{ ok: boolean; usedRoot?: boolean }>('apps.restart', {
+          deviceId,
+          packageName: msg.packageName,
+        });
+        vscode.window.showInformationMessage(
+          `Yeniden başlatıldı: ${msg.packageName}${res?.usedRoot ? ' (root)' : ''}`,
+        );
       } else if (msg.cmd === 'deleteCfg') {
         await client.request('configs.delete', { deviceId, id: msg.id });
         configs = configs.filter((c) => c.id !== msg.id);

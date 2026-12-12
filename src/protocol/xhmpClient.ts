@@ -229,7 +229,11 @@ export class XhmpClient extends EventEmitter {
     } else if (msg.method === 'bundles.changed') {
       this.emit('bundlesChanged', params.deviceId);
     } else if (msg.method === 'logs.entry') {
-      this.emit('log', `[${params.deviceId || 'device'}] ${params.message || JSON.stringify(params)}`);
+      this.emit('logEntry', params);
+      const ts = params.timestamp ? `[${params.timestamp}] ` : '';
+      const lvl = params.level ? `[${String(params.level).toUpperCase()}] ` : '';
+      const tag = params.tag ? `[${params.tag}] ` : '';
+      this.emit('log', `${ts}${lvl}${tag}${params.message || JSON.stringify(params)}`);
     }
   }
 
