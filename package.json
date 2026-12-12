@@ -2,7 +2,8 @@
   "name": "xhermes-vscode",
   "displayName": "XHermes Remote",
   "description": "Remote script, dynamic library (.so) & target app manager for XHermes Android Xposed module over XHMP v1",
-  "version": "1.2.2",
+  "version": "1.2.3",
+  "icon": "media/icon.png",
   "license": "GPL-3.0-or-later",
   "publisher": "GokturkA1",
   "repository": {
