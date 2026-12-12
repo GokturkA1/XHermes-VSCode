@@ -112,6 +112,40 @@ export function openBundleDetailPanel(
     ['Hollow Process', Boolean(settings.hollowProcess)],
   ];
 
+  const optsSchema = Array.isArray(bundle.optionsSchema) ? bundle.optionsSchema : [];
+  const optsValues = bundle.optionValues || {};
+  const optionsCard = optsSchema.length
+    ? `<div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h2 style="margin:0">Modül Ayarları (${optsSchema.length})</h2>
+          <button id="saveOptsBtn">Ayarları Kaydet</button>
+        </div>
+        ${optsSchema
+          .map((opt) => {
+            const val = opt.key in optsValues ? optsValues[opt.key] : opt.default;
+            if (opt.type === 'boolean') {
+              return `<div class="switch-row">
+                <div><strong>${esc(opt.label)}</strong>${opt.description ? `<div class="sub">${esc(opt.description)}</div>` : ''}</div>
+                <input type="checkbox" data-opt-key="${esc(opt.key)}" data-opt-type="boolean" ${val ? 'checked' : ''} />
+              </div>`;
+            }
+            if (opt.type === 'select') {
+              return `<div class="kv" style="margin-bottom:8px">
+                <div class="k">${esc(opt.label)}${opt.description ? ` — ${esc(opt.description)}` : ''}</div>
+                <select data-opt-key="${esc(opt.key)}" data-opt-type="select" style="width:100%;margin-top:4px">
+                  ${(opt.choices || []).map((c) => `<option value="${esc(c)}" ${String(val ?? '') === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                </select>
+              </div>`;
+            }
+            return `<div class="kv" style="margin-bottom:8px">
+              <div class="k">${esc(opt.label)}${opt.description ? ` — ${esc(opt.description)}` : ''}</div>
+              <input data-opt-key="${esc(opt.key)}" data-opt-type="${esc(opt.type)}" type="${opt.type === 'number' ? 'number' : 'text'}" value="${esc(val ?? '')}" style="width:100%;margin-top:4px;box-sizing:border-box" />
+            </div>`;
+          })
+          .join('')}
+      </div>`
+    : '';
+
   panel.webview.html = `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><style>${BASE_CSS}</style></head>
 <body>
@@ -121,10 +155,12 @@ export function openBundleDetailPanel(
       <div class="sub">ID: ${esc(bundle.id)} • Hedef: ${esc(bundle.targetPackage)}</div>
     </div>
     <div class="row">
+      <button id="restartBtn" class="secondary">↻ Yeniden Başlat</button>
       <button id="toggleBtn">${bundle.enabled ? '● Aktif (Kapat)' : '○ Pasif (Aç)'}</button>
       <button id="delBtn" class="danger">Modülü Kaldır</button>
     </div>
   </div>
+  ${optionsCard}
   ${bundle.description ? `<div class="card"><h2>Açıklama</h2><div>${esc(bundle.description)}</div></div>` : ''}
   <div class="card">
     <h2>Modül Bilgileri</h2>
@@ -152,14 +188,36 @@ export function openBundleDetailPanel(
   ${bundle.postScript ? `<div class="card"><h2>Post-Script</h2><pre>${esc(bundle.postScript)}</pre></div>` : ''}
   <script>
     const vscode = acquireVsCodeApi();
+    document.getElementById('restartBtn').onclick = () => vscode.postMessage({ cmd: 'restart' });
     document.getElementById('toggleBtn').onclick = () => vscode.postMessage({ cmd: 'toggle' });
     document.getElementById('delBtn').onclick = () => vscode.postMessage({ cmd: 'delete' });
+    const saveOptsBtn = document.getElementById('saveOptsBtn');
+    if (saveOptsBtn) {
+      saveOptsBtn.onclick = () => {
+        const optionValues = {};
+        document.querySelectorAll('[data-opt-key]').forEach((el) => {
+          const k = el.getAttribute('data-opt-key');
+          const t = el.getAttribute('data-opt-type');
+          if (t === 'boolean') optionValues[k] = Boolean(el.checked);
+          else if (t === 'number') optionValues[k] = Number(el.value) || 0;
+          else optionValues[k] = el.value;
+        });
+        vscode.postMessage({ cmd: 'saveOptions', optionValues });
+      };
+    }
   </script>
 </body></html>`;
 
   panel.webview.onDidReceiveMessage(async (msg) => {
     try {
-      if (msg.cmd === 'toggle') {
+      if (msg.cmd === 'restart') {
+        await client.request('apps.restart', { deviceId, packageName: bundle.targetPackage });
+        vscode.window.showInformationMessage(`Yeniden başlatıldı: ${bundle.targetPackage}`);
+      } else if (msg.cmd === 'saveOptions') {
+        await client.request('bundles.setOptions', { deviceId, id: bundle.id, optionValues: msg.optionValues || {} });
+        await onChanged();
+        vscode.window.showInformationMessage(`Modül ayarları kaydedildi: ${bundle.name}`);
+      } else if (msg.cmd === 'toggle') {
         await client.request('bundles.toggle', { deviceId, id: bundle.id, enabled: !bundle.enabled });
         await onChanged();
         panel.dispose();

@@ -1,5 +1,7 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { packBundleFolderToBuffer } from './bundle/bundlePacker';
 import {
   buildScriptUri,
   XHERMES_SCHEME,
@@ -435,6 +437,81 @@ export function activate(context: vscode.ExtensionContext): void {
         await refreshSelectedDeviceData();
       } catch (err: any) {
         vscode.window.showErrorMessage(`Kütüphane silinemedi: ${err.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('xhermes.packAndInstallBundle', async () => {
+      const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
+      if (!targetDeviceId) {
+        vscode.window.showWarningMessage('Önce sunucuya bağlanıp bağlı bir Android cihaz seçin.');
+        return;
+      }
+      selectedDeviceId = targetDeviceId;
+
+      let folderPath: string | null = null;
+      const wsFolders = vscode.workspace.workspaceFolders || [];
+      const wsWithManifest = wsFolders.find((f) => fs.existsSync(path.join(f.uri.fsPath, 'manifest.json')));
+      if (wsWithManifest) {
+        const pick = await vscode.window.showQuickPick(
+          [
+            { label: `$(folder) Çalışma Alanını Paketle: ${wsWithManifest.name}`, value: wsWithManifest.uri.fsPath },
+            { label: '$(file-directory) Başka Klasör Seç...', value: '__pick__' },
+          ],
+          { placeHolder: 'Paketlenecek .xhermes modül klasörünü seçin' },
+        );
+        if (!pick) return;
+        folderPath = pick.value === '__pick__' ? null : pick.value;
+      }
+
+      if (!folderPath) {
+        const picked = await vscode.window.showOpenDialog({
+          canSelectMany: false,
+          canSelectFiles: false,
+          canSelectFolders: true,
+          openLabel: 'Paketle ve Cihaza Kur',
+        });
+        if (!picked || picked.length === 0) return;
+        folderPath = picked[0].fsPath;
+      }
+
+      try {
+        const { zipBuffer, manifest, fileCount } = packBundleFolderToBuffer(folderPath);
+        const base64Data = zipBuffer.toString('base64');
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `XHermes: '${manifest.name}' v${manifest.version} paketlenip kuruluyor...`,
+            cancellable: false,
+          },
+          async () => {
+            await client.request(
+              'bundles.install',
+              { deviceId: targetDeviceId, base64Data },
+              60000,
+            );
+          },
+        );
+        output.appendLine(
+          `[Pack & Install] '${manifest.name}' v${manifest.version} (${fileCount} dosya, ${(zipBuffer.length / 1024).toFixed(1)} KB) -> ${targetDeviceId}`,
+        );
+        await refreshSelectedDeviceData();
+        const saveChoice = await vscode.window.showInformationMessage(
+          `Modül paketlenip kuruldu: ${manifest.name} v${manifest.version}`,
+          '.xhermes Dosyasını Kaydet',
+        );
+        if (saveChoice === '.xhermes Dosyasını Kaydet') {
+          const saveUri = await vscode.window.showSaveDialog({
+            defaultUri: vscode.Uri.file(path.join(path.dirname(folderPath), `${manifest.id}-v${manifest.version}.xhermes`)),
+            filters: { 'XHermes Bundle': ['xhermes', 'zip'] },
+          });
+          if (saveUri) {
+            await vscode.workspace.fs.writeFile(saveUri, zipBuffer);
+            vscode.window.showInformationMessage(`Kaydedildi: ${saveUri.fsPath}`);
+          }
+        }
+      } catch (err: any) {
+        output.appendLine(`[Pack & Install Error] ${err?.message || err}`);
+        vscode.window.showErrorMessage(`Paketleme/Kurulum hatası: ${err?.message || err}`);
       }
     }),
 

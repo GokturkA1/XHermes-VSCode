@@ -2,7 +2,7 @@
   "name": "xhermes-vscode",
   "displayName": "XHermes Remote",
   "description": "Remote script, dynamic library (.so) & target app manager for XHermes Android Xposed module over XHMP v1",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "icon": "media/icon.png",
   "license": "GPL-3.0-or-later",
   "publisher": "GokturkA1",
@@ -122,6 +122,11 @@
         "icon": "$(package)"
       },
       {
+        "command": "xhermes.packAndInstallBundle",
+        "title": "XHermes: Pack & Install Bundle from Folder",
+        "icon": "$(file-zip)"
+      },
+      {
         "command": "xhermes.toggleBundle",
         "title": "XHermes: Toggle Bundle Module",
         "icon": "$(pass)"
@@ -187,6 +192,11 @@
         {
           "command": "xhermes.createScript",
           "when": "view == xhermes.scripts",
+          "group": "navigation"
+        },
+        {
+          "command": "xhermes.packAndInstallBundle",
+          "when": "view == xhermes.bundles",
           "group": "navigation"
         },
         {

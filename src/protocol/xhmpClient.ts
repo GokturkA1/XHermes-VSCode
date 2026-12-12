@@ -35,6 +35,15 @@ export interface DynamicLibrary {
   hermesExportHint?: string;
 }
 
+export interface BundleOptionSchema {
+  key: string;
+  label: string;
+  type: 'boolean' | 'string' | 'number' | 'select';
+  description?: string;
+  choices?: string[];
+  default?: boolean | string | number;
+}
+
 export interface InstalledBundle {
   id: string;
   manifestVersion: number;
@@ -48,6 +57,8 @@ export interface InstalledBundle {
   preScript: string;
   postScript: string;
   libraries: DynamicLibrary[];
+  optionsSchema?: BundleOptionSchema[];
+  optionValues?: Record<string, boolean | string | number>;
 }
 
 export interface PackageConfig {
