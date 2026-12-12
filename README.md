@@ -13,7 +13,11 @@
   - **Scripts**: Pre/Post betikleri listeler, yeni betik oluşturur, düzenler ve siler.
   - **Dynamic Libraries (`.so`)**: Bilgisayarınızdan `.so` dosyası seçip isteğe bağlı özel ad, yükleme aşaması (`early`, `before_bundle`, `after_bundle`), hedef ABI ve opsiyonel Hermes export adı ile doğrudan telefona yükler; bir kütüphaneye tıklandığında metadata ve **ELF Dışa Aktarılan Semboller (`.dynsym`)** panelini (arama + tek tıkla `globalThis.__XHermes.bind(...)` kopyalama) açar.
   - **Modules (Bundles)**: Bilgisayarınızdan `.zip` / `.xhermes` bundle paketlerini seçip doğrudan cihaza kurar; bir modüle tıklandığında detaylı **Modül İnceleme Paneli** (metadata, hedef ayarlar, gömülü `.so` listesi, Pre/Post betikler, aç/kapat ve kaldır) açılır.
-  - **Target Apps**: Telefondaki yüklü uygulamaları (RN filtresi + arama + tek tıkla ekle/aç/kapat) listeleyen ve her hedef uygulamanın ayarlarını (LSPosed durumu, Block/WebView/Hollow, Pre/Post betik seçimi) yöneten **Cihaz Uygulamaları Paneli** (`$(device-mobile)`).
+  - **Target Apps**: Telefondaki yüklü uygulamaları (RN filtresi + arama + tek tıkla ekle/aç/kapat) listeleyen, hedef uygulamayı tek tıkla yeniden başlatan (**`XHermes: Restart Target App`**) ve tüm ayarları (LSPosed durumu, Block/WebView/Hollow, Pre/Post betik seçimi) yöneten **Cihaz Uygulamaları Paneli** (`$(device-mobile)`).
+- **Canlı Cihaz Logları (`XHermes Device Logs`)**:
+  - Connected Devices başlığındaki `$(output)` simgesinden veya **`XHermes: Start / Stop Live Device Logs`** komutuyla cihazdaki `XHermes / FFI / ReactNativeJS` logcat çıktıları canlı olarak özel `XHermes Device Logs` Output kanalına akar.
+- **Yedekleme & Geri Yükleme (`.json`)**:
+  - **`XHermes: Export Device Backup (.json)`** ve **`XHermes: Restore Device Backup (.json)`** komutlarıyla cihaz yapılandırmalarını ve özel betikleri tek tıkla yedekleyip geri yükleyebilirsiniz.
 - **Durum Çubuğu & Output Channel**:
   - Bağlı cihaz sayısını alt çubukta canlı gösterir ve tüm bağlantı/senkronizasyon/yükleme olaylarını `XHermes` çıkış kanalına yazar.
 - **Güvenli Token Saklama**: `XHERMES_TOKEN` bilgisi VS Code `SecretStorage` içinde saklanır.
