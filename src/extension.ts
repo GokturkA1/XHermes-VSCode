@@ -641,14 +641,12 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       let pkg = item?.config?.targetPackage;
       if (!pkg) {
-        const listRes = await client.invokeDevice<{ configs: PackageConfig[] }>(targetDeviceId, 'configs.list');
-        const cfgs = listRes.configs ?? [];
-        if (cfgs.length === 0) {
+        if (latestConfigs.length === 0) {
           vscode.window.showWarningMessage('Cihazda kayıtlı hedef uygulama bulunamadı.');
           return;
         }
         const pick = await vscode.window.showQuickPick(
-          cfgs.map((c) => ({ label: c.targetPackage, description: c.enabled ? 'Aktif' : 'Pasif' })),
+          latestConfigs.map((c) => ({ label: c.targetPackage, description: c.enabled ? 'Aktif' : 'Pasif' })),
           { placeHolder: 'Hermes REPL için çalışan hedef uygulamayı seçin' },
         );
         if (!pick) return;
@@ -670,10 +668,9 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         output.show(true);
         output.appendLine(`[REPL > ${pkg}] ${code}`);
-        const res = await client.invokeDevice<{ ok: boolean; value: string; error?: string | null; durationMs?: number }>(
-          targetDeviceId,
+        const res = await client.request<{ ok: boolean; value: string; error?: string | null; durationMs?: number }>(
           'repl.eval',
-          { packageName: pkg, code, timeoutMs: 12000 },
+          { deviceId: targetDeviceId, packageName: pkg, code, timeoutMs: 12000 },
         );
         if (res.ok) {
           output.appendLine(`[REPL <= ${pkg} (${res.durationMs ?? 0}ms)]\n${res.value}`);
