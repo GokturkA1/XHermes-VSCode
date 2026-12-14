@@ -1,4 +1,4 @@
-# XHermes-VSCode (v1.5.0)
+# XHermes-VSCode (v1.6.0)
 
 **XHermes** Android React Native (Hermes/JSC) Xposed modülü için uzak betik, hedef uygulama, bundle modül paketi (`.zip`/`.xhermes`) ve dynamic library (`.so`) yönetimi sağlayan **Visual Studio Code** uzantısı.
 
@@ -14,6 +14,8 @@
   - **Dynamic Libraries (`.so`)**: Bilgisayarınızdan `.so` dosyası seçip isteğe bağlı özel ad, yükleme aşaması (`early`, `before_bundle`, `after_bundle`), hedef ABI ve opsiyonel Hermes export adı ile doğrudan telefona yükler; bir kütüphaneye tıklandığında metadata ve **ELF Dışa Aktarılan Semboller (`.dynsym`)** panelini (arama + tek tıkla `globalThis.__XHermes.bind(...)` kopyalama) açar.
   - **Modules (Bundles)**: Bilgisayarınızdan `.zip` / `.xhermes` bundle paketlerini seçip doğrudan cihaza kurar; bir modüle tıklandığında detaylı **Modül İnceleme Paneli** (metadata, hedef ayarlar, gömülü `.so` listesi, Pre/Post betikler, aç/kapat ve kaldır) açılır.
   - **Target Apps**: Telefondaki yüklü uygulamaları (RN filtresi + arama + tek tıkla ekle/aç/kapat) listeleyen, hedef uygulamayı tek tıkla yeniden başlatan (**`XHermes: Restart Target App`**) ve tüm ayarları (LSPosed durumu, Block/WebView/Hollow, Pre/Post betik seçimi) yöneten **Cihaz Uygulamaları Paneli** (`$(device-mobile)`).
+- **Canlı Hermes REPL (`XHermes: Evaluate JS in Target App`)**:
+  - Çalışan hedef uygulamanın Hermes motorunda anlık JS ifadesi (veya editörde seçili kod bloğunu) çalıştırıp sonucunu `XHermes` çıkış kanalında inceleyin.
 - **Canlı Cihaz Logları (`XHermes Device Logs`)**:
   - Connected Devices başlığındaki `$(output)` simgesinden veya **`XHermes: Start / Stop Live Device Logs`** komutuyla cihazdaki `XHermes / FFI / ReactNativeJS` logcat çıktıları canlı olarak özel `XHermes Device Logs` Output kanalına akar.
 - **Yedekleme & Geri Yükleme (`.json`)**:

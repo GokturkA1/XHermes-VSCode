@@ -633,6 +633,60 @@ export function activate(context: vscode.ExtensionContext): void {
       );
     }),
 
+    vscode.commands.registerCommand('xhermes.evalRepl', async (item?: ConfigTreeItem) => {
+      const targetDeviceId = item?.deviceId ?? selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
+      if (!targetDeviceId) {
+        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+        return;
+      }
+      let pkg = item?.config?.targetPackage;
+      if (!pkg) {
+        const listRes = await client.invokeDevice<{ configs: PackageConfig[] }>(targetDeviceId, 'configs.list');
+        const cfgs = listRes.configs ?? [];
+        if (cfgs.length === 0) {
+          vscode.window.showWarningMessage('Cihazda kayıtlı hedef uygulama bulunamadı.');
+          return;
+        }
+        const pick = await vscode.window.showQuickPick(
+          cfgs.map((c) => ({ label: c.targetPackage, description: c.enabled ? 'Aktif' : 'Pasif' })),
+          { placeHolder: 'Hermes REPL için çalışan hedef uygulamayı seçin' },
+        );
+        if (!pick) return;
+        pkg = pick.label;
+      }
+
+      const activeEditor = vscode.window.activeTextEditor;
+      const selectedText = activeEditor && !activeEditor.selection.isEmpty
+        ? activeEditor.document.getText(activeEditor.selection)
+        : '';
+
+      const code = await vscode.window.showInputBox({
+        prompt: `${pkg} Hermes çalışma zamanında çalıştırılacak JS ifadesi`,
+        value: selectedText || 'globalThis.__XHermes.version',
+        placeHolder: 'globalThis.__XHermes',
+      });
+      if (!code || !code.trim()) return;
+
+      try {
+        output.show(true);
+        output.appendLine(`[REPL > ${pkg}] ${code}`);
+        const res = await client.invokeDevice<{ ok: boolean; value: string; error?: string | null; durationMs?: number }>(
+          targetDeviceId,
+          'repl.eval',
+          { packageName: pkg, code, timeoutMs: 12000 },
+        );
+        if (res.ok) {
+          output.appendLine(`[REPL <= ${pkg} (${res.durationMs ?? 0}ms)]\n${res.value}`);
+        } else {
+          output.appendLine(`[REPL ERR ${pkg}] ${res.error || 'Evaluation failed'}`);
+          vscode.window.showErrorMessage(`Hermes REPL hatası: ${res.error || 'Bilinmeyen hata'}`);
+        }
+      } catch (err: any) {
+        output.appendLine(`[REPL ERR ${pkg}] ${err?.message || String(err)}`);
+        vscode.window.showErrorMessage(`Hermes REPL başarısız: ${err?.message || String(err)}`);
+      }
+    }),
+
     vscode.commands.registerCommand('xhermes.restartApp', async (item?: ConfigTreeItem) => {
       const targetDeviceId = item?.deviceId ?? selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
