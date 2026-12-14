@@ -181,7 +181,7 @@ export function openBundleDetailPanel(
   <div class="card">
     <h2>Gömülü .so Kütüphaneleri (${(bundle.libraries || []).length})</h2>
     ${(bundle.libraries || []).length
-      ? `<div class="grid">${bundle.libraries.map((l) => `<div class="kv"><div class="k">${esc(l.loadStage)} • ${esc(l.abi)}</div><div class="v">${esc(l.name)} (${fmtSize(l.sizeBytes)})</div></div>`).join('')}</div>`
+      ? `<div class="grid">${bundle.libraries.map((l, idx) => `<div class="kv"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div style="min-width:0;flex:1"><div class="k">${esc(l.loadStage)} • ${esc(l.abi)}</div><div class="v">${esc(l.name)} (${fmtSize(l.sizeBytes)})</div></div><button class="secondary" data-lib-idx="${idx}" style="padding:4px 8px;font-size:11px">ƒ Semboller</button></div></div>`).join('')}</div>`
       : '<div class="sub">Gömülü kütüphane yok.</div>'}
   </div>
   ${bundle.preScript ? `<div class="card"><h2>Pre-Script</h2><pre>${esc(bundle.preScript)}</pre></div>` : ''}
@@ -191,6 +191,9 @@ export function openBundleDetailPanel(
     document.getElementById('restartBtn').onclick = () => vscode.postMessage({ cmd: 'restart' });
     document.getElementById('toggleBtn').onclick = () => vscode.postMessage({ cmd: 'toggle' });
     document.getElementById('delBtn').onclick = () => vscode.postMessage({ cmd: 'delete' });
+    document.querySelectorAll('[data-lib-idx]').forEach((btn) => {
+      btn.onclick = () => vscode.postMessage({ cmd: 'inspectLib', idx: Number(btn.getAttribute('data-lib-idx')) });
+    });
     const saveOptsBtn = document.getElementById('saveOptsBtn');
     if (saveOptsBtn) {
       saveOptsBtn.onclick = () => {
@@ -210,7 +213,12 @@ export function openBundleDetailPanel(
 
   panel.webview.onDidReceiveMessage(async (msg) => {
     try {
-      if (msg.cmd === 'restart') {
+      if (msg.cmd === 'inspectLib') {
+        const bl = (bundle.libraries || [])[Number(msg.idx)];
+        if (bl) {
+          await openLibraryDetailPanel(client, deviceId, bl, onChanged);
+        }
+      } else if (msg.cmd === 'restart') {
         await client.request('apps.restart', { deviceId, packageName: bundle.targetPackage });
         vscode.window.showInformationMessage(`Yeniden başlatıldı: ${bundle.targetPackage}`);
       } else if (msg.cmd === 'saveOptions') {
