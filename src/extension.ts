@@ -66,9 +66,13 @@ export function activate(context: vscode.ExtensionContext): void {
   client.on('log', (line: string) => logChannel.appendLine(line));
   client.on('logEntry', (entry: LogEntry) => {
     const ts = entry.timestamp ? `[${entry.timestamp}] ` : '';
+    const devName =
+      entry.deviceId && client.getDevices().length > 1
+        ? `[${client.getDevices().find((d) => d.deviceId === entry.deviceId)?.deviceName ?? entry.deviceId}] `
+        : '';
     const lvl = entry.level ? `[${String(entry.level).toUpperCase()}] ` : '';
     const tag = entry.tag ? `[${entry.tag}] ` : '';
-    deviceLogChannel.appendLine(`${ts}${lvl}${tag}${entry.raw || entry.message || JSON.stringify(entry)}`);
+    deviceLogChannel.appendLine(`${ts}${devName}${lvl}${tag}${entry.raw || entry.message || JSON.stringify(entry)}`);
   });
   client.on('stateChanged', () => {
     if (client.getState() === 'disconnected') {

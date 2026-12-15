@@ -322,7 +322,16 @@ export function registerAllCommands(deps: CommandDeps): void {
 
   reg('xhermes.inspectBundle', (item?: BundleTreeItem) => {
     if (!item) return;
-    openBundleDetailPanel(panels, client, item.deviceId, item.bundle, () => store.refreshSelected().then(() => {}));
+    const snap = store.getSnapshot();
+    openBundleDetailPanel(
+      panels,
+      client,
+      item.deviceId,
+      item.bundle,
+      snap.deviceAbi,
+      snap.hookedPackages,
+      () => store.refreshSelected().then(() => {}),
+    );
   });
 
   reg('xhermes.inspectLibrary', (item?: LibraryTreeItem) => {
@@ -339,6 +348,7 @@ export function registerAllCommands(deps: CommandDeps): void {
       client,
       deviceId,
       item?.config ?? null,
+      snap.configs,
       snap.scripts,
       snap.libs,
       snap.hookedPackages,
@@ -378,14 +388,30 @@ export function registerAllCommands(deps: CommandDeps): void {
       deps.setLogStreaming(false);
       vscode.window.showInformationMessage('Device log stream stopped.');
     } else {
-      const packageFilter = await vscode.window.showInputBox({
-        prompt: 'Optional keyword/package filter (leave blank for all XHermes/FFI/RN logs)',
-        placeHolder: 'e.g. com.example.app',
-      });
-      if (packageFilter === undefined) return;
+      const filterPick = await vscode.window.showQuickPick(
+        [
+          { label: 'All Logs', value: '' },
+          { label: 'XHermes', value: 'XHermes' },
+          { label: 'FFI / JSI', value: 'FFI' },
+          { label: 'ReactNativeJS', value: 'ReactNativeJS' },
+          { label: 'Vector / LSPosed', value: 'Vector' },
+          { label: 'Custom keyword / package...', value: '__custom__' },
+        ],
+        { placeHolder: 'Select log category filter' },
+      );
+      if (!filterPick) return;
+      let packageFilter: string | undefined = filterPick.value || undefined;
+      if (filterPick.value === '__custom__') {
+        const custom = await vscode.window.showInputBox({
+          prompt: 'Enter keyword or package name filter',
+          placeHolder: 'e.g. com.example.app',
+        });
+        if (custom === undefined) return;
+        packageFilter = custom.trim() || undefined;
+      }
       await client.request('logs.start', {
         deviceId,
-        packageFilter: packageFilter.trim() || undefined,
+        packageFilter,
       });
       deps.setLogStreaming(true);
       deviceLogChannel.show(true);
