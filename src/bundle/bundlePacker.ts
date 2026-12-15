@@ -1,6 +1,6 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import * as zlib from 'node:zlib';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import zlib from 'node:zlib';
 
 const ID_REGEX = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const OPT_KEY_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
@@ -82,51 +82,89 @@ export function buildZipBuffer(files: Array<{ name: string; data: Buffer }>): Bu
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
-function normalizeRelPath(raw: string): string {
+export function normalizeRelPath(raw: string): string {
   const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\.\//, '');
-  if (!cleaned || cleaned.startsWith('/') || cleaned.includes('..')) {
-    throw new Error(`Unsafe path: '${raw}'`);
+  if (!cleaned || cleaned.startsWith('/') || /^[a-zA-Z]:/.test(cleaned) || cleaned.includes('\0')) {
+    throw new Error(`Unsafe relative path in manifest.json: '${raw}'`);
   }
-  return cleaned;
+  const segments = cleaned.split('/');
+  if (segments.some((seg) => seg === '' || seg === '.' || seg === '..')) {
+    throw new Error(`Unsafe relative path in manifest.json: '${raw}'`);
+  }
+  return segments.join('/');
 }
 
-export function packBundleFolderToBuffer(dirPath: string): {
-  zipBuffer: Buffer;
-  manifest: Record<string, any>;
+async function assertInsideRoot(realRoot: string, candidatePath: string, label: string): Promise<string> {
+  const realTarget = await fs.realpath(candidatePath);
+  const rel = path.relative(realRoot, realTarget);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`Security block: '${label}' resolves outside bundle root directory.`);
+  }
+  return realTarget;
+}
+
+export async function packBundleFolderToBase64(dirPath: string): Promise<{
+  manifest: Record<string, unknown>;
+  base64Data: string;
   fileCount: number;
-} {
+  sizeBytes: number;
+}> {
   const absDir = path.resolve(dirPath);
-  const manifestPath = path.join(absDir, 'manifest.json');
-  if (!fs.existsSync(manifestPath)) {
-    throw new Error(`manifest.json not found in folder: ${absDir}`);
+  const dirStat = await fs.stat(absDir).catch(() => null);
+  if (!dirStat || !dirStat.isDirectory()) {
+    throw new Error(`Bundle folder not found: ${absDir}`);
+  }
+  const realRoot = await fs.realpath(absDir);
+
+  const manifestPath = path.join(realRoot, 'manifest.json');
+  const realManifest = await assertInsideRoot(realRoot, manifestPath, 'manifest.json').catch(() => {
+    throw new Error(`manifest.json not found in ${absDir}`);
+  });
+
+  const manifestBuf = await fs.readFile(realManifest);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(manifestBuf.toString('utf8'));
+  } catch (err: unknown) {
+    throw new Error(`Invalid manifest.json: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  const manifestBuf = fs.readFileSync(manifestPath);
-  const manifest = JSON.parse(manifestBuf.toString('utf8'));
-  if (manifest.manifest_version !== 1) {
-    throw new Error(`Unsupported manifest_version: ${manifest.manifest_version}`);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid manifest.json: root must be a JSON object.');
   }
-  const id = String(manifest.id || '').trim();
+  const manifest = parsed as Record<string, unknown>;
+
+  if (manifest.manifest_version !== 1) {
+    throw new Error(`Unsupported manifest_version: ${String(manifest.manifest_version)} (expected 1)`);
+  }
+  const id = String(manifest.id ?? '').trim();
   if (!ID_REGEX.test(id)) throw new Error(`Invalid manifest 'id': '${id}'`);
-  if (!String(manifest.name || '').trim()) throw new Error("Manifest 'name' field is required.");
-  if (!String(manifest.version || '').trim()) throw new Error("Manifest 'version' field is required.");
-  const targetPackage = String(manifest.targetPackage || '').trim();
-  if (targetPackage.toLowerCase() === 'android' || !PKG_REGEX.test(targetPackage)) {
-    throw new Error(`Invalid targetPackage: '${targetPackage}'`);
+  if (!String(manifest.name ?? '').trim()) throw new Error("Manifest 'name' is required.");
+  if (!String(manifest.version ?? '').trim()) throw new Error("Manifest 'version' is required.");
+  const targetPackage = String(manifest.targetPackage ?? '').trim();
+  if (targetPackage.toLowerCase() === 'android') {
+    throw new Error("Security block: 'android' system package cannot be targeted.");
+  }
+  if (!PKG_REGEX.test(targetPackage)) {
+    throw new Error(`Invalid manifest 'targetPackage': '${targetPackage}'`);
   }
 
   const entries: Array<{ name: string; data: Buffer }> = [{ name: 'manifest.json', data: manifestBuf }];
   const added = new Set<string>(['manifest.json']);
 
-  const addFile = (relRaw: string, requireElf = false) => {
+  const addFile = async (relRaw: string, requireElf = false) => {
     const rel = normalizeRelPath(relRaw);
-    const full = path.join(absDir, rel);
-    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
-      throw new Error(`Missing file: '${rel}'`);
+    const full = path.join(realRoot, rel);
+    const realFile = await assertInsideRoot(realRoot, full, rel);
+    const st = await fs.stat(realFile);
+    if (!st.isFile()) {
+      throw new Error(`Referenced file missing from bundle folder: '${rel}'`);
     }
-    const data = fs.readFileSync(full);
-    if (requireElf && (data.length < 4 || data[0] !== 0x7f || data[1] !== 0x45 || data[2] !== 0x4c || data[3] !== 0x46)) {
-      throw new Error(`Invalid ELF (.so) file: '${rel}'`);
+    const data = await fs.readFile(realFile);
+    if (requireElf) {
+      if (data.length < 4 || data[0] !== 0x7f || data[1] !== 0x45 || data[2] !== 0x4c || data[3] !== 0x46) {
+        throw new Error(`File '${rel}' is not a valid ELF (.so) binary.`);
+      }
     }
     if (!added.has(rel)) {
       added.add(rel);
@@ -134,40 +172,54 @@ export function packBundleFolderToBuffer(dirPath: string): {
     }
   };
 
-  if (manifest.scripts && typeof manifest.scripts === 'object') {
-    if (manifest.scripts.pre) addFile(String(manifest.scripts.pre));
-    if (manifest.scripts.post) addFile(String(manifest.scripts.post));
+  if (manifest.scripts && typeof manifest.scripts === 'object' && !Array.isArray(manifest.scripts)) {
+    const scripts = manifest.scripts as Record<string, unknown>;
+    if (scripts.pre) await addFile(String(scripts.pre));
+    if (scripts.post) await addFile(String(scripts.post));
   }
 
   if (Array.isArray(manifest.libraries)) {
-    manifest.libraries.forEach((lib: any, idx: number) => {
-      if (!lib?.file) throw new Error(`libraries[${idx}].file is required.`);
-      const abi = String(lib.abi || 'any').trim().toLowerCase();
-      if (!VALID_ABIS.has(abi)) throw new Error(`Invalid libraries[${idx}].abi: '${abi}'`);
-      const stage = String(lib.loadStage || 'before_bundle').trim().toLowerCase();
-      if (!VALID_STAGES.has(stage)) throw new Error(`Invalid libraries[${idx}].loadStage: '${stage}'`);
-      addFile(String(lib.file), true);
-    });
+    for (let idx = 0; idx < manifest.libraries.length; idx++) {
+      const rawLib = manifest.libraries[idx];
+      if (!rawLib || typeof rawLib !== 'object' || Array.isArray(rawLib)) {
+        throw new Error(`libraries[${idx}] must be an object.`);
+      }
+      const lib = rawLib as Record<string, unknown>;
+      if (!lib.file) throw new Error(`libraries[${idx}].file is required.`);
+      const abi = String(lib.abi ?? 'any').trim().toLowerCase();
+      if (!VALID_ABIS.has(abi)) throw new Error(`libraries[${idx}].abi '${abi}' is invalid.`);
+      const stage = String(lib.loadStage ?? 'before_bundle').trim().toLowerCase();
+      if (!VALID_STAGES.has(stage)) throw new Error(`libraries[${idx}].loadStage '${stage}' is invalid.`);
+      await addFile(String(lib.file), true);
+    }
   }
 
   if (Array.isArray(manifest.options)) {
-    const seen = new Set<string>();
-    manifest.options.forEach((opt: any, idx: number) => {
-      const key = String(opt?.key || '').trim();
-      if (!OPT_KEY_REGEX.test(key) || seen.has(key)) throw new Error(`options[${idx}].key is invalid or duplicated.`);
-      seen.add(key);
-      if (!String(opt?.label || '').trim()) throw new Error(`options[${idx}].label is required.`);
-      const type = String(opt?.type || '').trim().toLowerCase();
-      if (!VALID_OPT_TYPES.has(type)) throw new Error(`Invalid options[${idx}].type: '${type}'`);
-      if (type === 'select' && (!Array.isArray(opt.choices) || opt.choices.length === 0)) {
-        throw new Error(`options[${idx}] (select) requires non-empty choices.`);
+    const seenKeys = new Set<string>();
+    for (let idx = 0; idx < manifest.options.length; idx++) {
+      const rawOpt = manifest.options[idx];
+      if (!rawOpt || typeof rawOpt !== 'object' || Array.isArray(rawOpt)) {
+        throw new Error(`options[${idx}] must be an object.`);
       }
-    });
+      const opt = rawOpt as Record<string, unknown>;
+      const key = String(opt.key ?? '').trim();
+      if (!OPT_KEY_REGEX.test(key)) throw new Error(`options[${idx}].key '${key}' is invalid.`);
+      if (seenKeys.has(key)) throw new Error(`Duplicate option key '${key}'.`);
+      seenKeys.add(key);
+      if (!String(opt.label ?? '').trim()) throw new Error(`options[${idx}].label is required.`);
+      const type = String(opt.type ?? '').trim().toLowerCase();
+      if (!VALID_OPT_TYPES.has(type)) throw new Error(`options[${idx}].type '${type}' is invalid.`);
+      if (type === 'select' && (!Array.isArray(opt.choices) || opt.choices.length === 0)) {
+        throw new Error(`options[${idx}] (select) requires a non-empty 'choices' array.`);
+      }
+    }
   }
 
+  const zipBuffer = buildZipBuffer(entries);
   return {
-    zipBuffer: buildZipBuffer(entries),
     manifest,
+    base64Data: zipBuffer.toString('base64'),
     fileCount: entries.length,
+    sizeBytes: zipBuffer.length,
   };
 }

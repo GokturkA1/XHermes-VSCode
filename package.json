@@ -157,9 +157,24 @@
         "icon": "$(debug-restart)"
       },
       {
+        "command": "xhermes.forceStopApp",
+        "title": "XHermes: Force-Stop Target App",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "xhermes.showDeviceStatus",
+        "title": "XHermes: Show Device & Daemon Status",
+        "icon": "$(pulse)"
+      },
+      {
         "command": "xhermes.toggleLogStream",
         "title": "XHermes: Start / Stop Live Device Logs",
         "icon": "$(output)"
+      },
+      {
+        "command": "xhermes.fetchRecentLogs",
+        "title": "XHermes: Fetch Recent Device Logs",
+        "icon": "$(history)"
       },
       {
         "command": "xhermes.exportBackup",
@@ -185,9 +200,34 @@
           "group": "navigation"
         },
         {
+          "command": "xhermes.disconnect",
+          "when": "view == xhermes.devices",
+          "group": "navigation"
+        },
+        {
+          "command": "xhermes.showDeviceStatus",
+          "when": "view == xhermes.devices",
+          "group": "navigation"
+        },
+        {
           "command": "xhermes.toggleLogStream",
           "when": "view == xhermes.devices",
           "group": "navigation"
+        },
+        {
+          "command": "xhermes.evalRepl",
+          "when": "view == xhermes.devices",
+          "group": "navigation"
+        },
+        {
+          "command": "xhermes.exportBackup",
+          "when": "view == xhermes.devices",
+          "group": "2_backup"
+        },
+        {
+          "command": "xhermes.importBackup",
+          "when": "view == xhermes.devices",
+          "group": "2_backup"
         },
         {
           "command": "xhermes.refresh",
@@ -238,6 +278,11 @@
         },
         {
           "command": "xhermes.restartApp",
+          "when": "view == xhermes.configs && viewItem == targetConfig",
+          "group": "inline"
+        },
+        {
+          "command": "xhermes.forceStopApp",
           "when": "view == xhermes.configs && viewItem == targetConfig",
           "group": "inline"
         },

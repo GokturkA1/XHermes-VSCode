@@ -1,6 +1,23 @@
 import * as vscode from 'vscode';
 import { DeviceSummary, DynamicLibrary, InstalledBundle, PackageConfig, SavedScript } from '../protocol/xhmpClient';
 
+abstract class BaseTreeProvider<T extends vscode.TreeItem>
+  implements vscode.TreeDataProvider<T>, vscode.Disposable
+{
+  protected readonly emitter = new vscode.EventEmitter<T | undefined>();
+  public readonly onDidChangeTreeData = this.emitter.event;
+
+  getTreeItem(element: T): vscode.TreeItem {
+    return element;
+  }
+
+  abstract getChildren(): T[];
+
+  public dispose(): void {
+    this.emitter.dispose();
+  }
+}
+
 export class DeviceTreeItem extends vscode.TreeItem {
   constructor(public readonly device: DeviceSummary, isSelected: boolean) {
     super(device.deviceName, vscode.TreeItemCollapsibleState.None);
@@ -31,14 +48,19 @@ export class ScriptTreeItem extends vscode.TreeItem {
 }
 
 export class ConfigTreeItem extends vscode.TreeItem {
-  constructor(public readonly deviceId: string, public readonly config: PackageConfig) {
-    super(config.targetPackage, vscode.TreeItemCollapsibleState.None);
-    const flags: string[] = [];
-    if (config.enabled) flags.push('Active');
-    else flags.push('Inactive');
+  constructor(
+    public readonly deviceId: string,
+    public readonly config: PackageConfig,
+    isHooked = false,
+  ) {
+    const pkg = config.targetPackage || config.packageName || config.id;
+    super(pkg, vscode.TreeItemCollapsibleState.None);
+    const flags: string[] = [config.enabled ? 'Active' : 'Inactive'];
+    if (isHooked) flags.push('Hooked');
     if (config.blockOriginalBundle) flags.push('Block');
     if (config.injectWebView) flags.push('WebView');
     if (config.hollowProcess) flags.push('Hollow');
+    if (config.fridaGadget?.enabled) flags.push('Frida');
 
     this.description = flags.join(' • ');
     this.contextValue = 'targetConfig';
@@ -48,51 +70,6 @@ export class ConfigTreeItem extends vscode.TreeItem {
       title: 'Inspect Target App',
       arguments: [this],
     };
-  }
-}
-
-export class DevicesTreeProvider implements vscode.TreeDataProvider<DeviceTreeItem> {
-  private readonly emitter = new vscode.EventEmitter<DeviceTreeItem | undefined>();
-  public readonly onDidChangeTreeData = this.emitter.event;
-
-  private devices: DeviceSummary[] = [];
-  private selectedDeviceId: string | null = null;
-
-  public update(devices: DeviceSummary[], selectedDeviceId: string | null): void {
-    this.devices = devices;
-    this.selectedDeviceId = selectedDeviceId;
-    this.emitter.fire(undefined);
-  }
-
-  getTreeItem(element: DeviceTreeItem): vscode.TreeItem {
-    return element;
-  }
-
-  getChildren(): DeviceTreeItem[] {
-    return this.devices.map((d) => new DeviceTreeItem(d, d.deviceId === this.selectedDeviceId));
-  }
-}
-
-export class ScriptsTreeProvider implements vscode.TreeDataProvider<ScriptTreeItem> {
-  private readonly emitter = new vscode.EventEmitter<ScriptTreeItem | undefined>();
-  public readonly onDidChangeTreeData = this.emitter.event;
-
-  private deviceId: string | null = null;
-  private scripts: SavedScript[] = [];
-
-  public update(deviceId: string | null, scripts: SavedScript[]): void {
-    this.deviceId = deviceId;
-    this.scripts = scripts;
-    this.emitter.fire(undefined);
-  }
-
-  getTreeItem(element: ScriptTreeItem): vscode.TreeItem {
-    return element;
-  }
-
-  getChildren(): ScriptTreeItem[] {
-    if (!this.deviceId) return [];
-    return this.scripts.map((sc) => new ScriptTreeItem(this.deviceId!, sc));
   }
 }
 
@@ -121,29 +98,6 @@ export class LibraryTreeItem extends vscode.TreeItem {
   }
 }
 
-export class LibrariesTreeProvider implements vscode.TreeDataProvider<LibraryTreeItem> {
-  private readonly emitter = new vscode.EventEmitter<LibraryTreeItem | undefined>();
-  public readonly onDidChangeTreeData = this.emitter.event;
-
-  private deviceId: string | null = null;
-  private libs: DynamicLibrary[] = [];
-
-  public update(deviceId: string | null, libs: DynamicLibrary[]): void {
-    this.deviceId = deviceId;
-    this.libs = libs;
-    this.emitter.fire(undefined);
-  }
-
-  getTreeItem(element: LibraryTreeItem): vscode.TreeItem {
-    return element;
-  }
-
-  getChildren(): LibraryTreeItem[] {
-    if (!this.deviceId) return [];
-    return this.libs.map((l) => new LibraryTreeItem(this.deviceId!, l));
-  }
-}
-
 export class BundleTreeItem extends vscode.TreeItem {
   constructor(public readonly deviceId: string, public readonly bundle: InstalledBundle) {
     super(bundle.name, vscode.TreeItemCollapsibleState.None);
@@ -161,10 +115,54 @@ export class BundleTreeItem extends vscode.TreeItem {
   }
 }
 
-export class BundlesTreeProvider implements vscode.TreeDataProvider<BundleTreeItem> {
-  private readonly emitter = new vscode.EventEmitter<BundleTreeItem | undefined>();
-  public readonly onDidChangeTreeData = this.emitter.event;
+export class DevicesTreeProvider extends BaseTreeProvider<DeviceTreeItem> {
+  private devices: DeviceSummary[] = [];
+  private selectedDeviceId: string | null = null;
 
+  public update(devices: DeviceSummary[], selectedDeviceId: string | null): void {
+    this.devices = devices;
+    this.selectedDeviceId = selectedDeviceId;
+    this.emitter.fire(undefined);
+  }
+
+  getChildren(): DeviceTreeItem[] {
+    return this.devices.map((d) => new DeviceTreeItem(d, d.deviceId === this.selectedDeviceId));
+  }
+}
+
+export class ScriptsTreeProvider extends BaseTreeProvider<ScriptTreeItem> {
+  private deviceId: string | null = null;
+  private scripts: SavedScript[] = [];
+
+  public update(deviceId: string | null, scripts: SavedScript[]): void {
+    this.deviceId = deviceId;
+    this.scripts = scripts;
+    this.emitter.fire(undefined);
+  }
+
+  getChildren(): ScriptTreeItem[] {
+    if (!this.deviceId) return [];
+    return this.scripts.map((sc) => new ScriptTreeItem(this.deviceId!, sc));
+  }
+}
+
+export class LibrariesTreeProvider extends BaseTreeProvider<LibraryTreeItem> {
+  private deviceId: string | null = null;
+  private libs: DynamicLibrary[] = [];
+
+  public update(deviceId: string | null, libs: DynamicLibrary[]): void {
+    this.deviceId = deviceId;
+    this.libs = libs;
+    this.emitter.fire(undefined);
+  }
+
+  getChildren(): LibraryTreeItem[] {
+    if (!this.deviceId) return [];
+    return this.libs.map((l) => new LibraryTreeItem(this.deviceId!, l));
+  }
+}
+
+export class BundlesTreeProvider extends BaseTreeProvider<BundleTreeItem> {
   private deviceId: string | null = null;
   private bundles: InstalledBundle[] = [];
 
@@ -174,35 +172,29 @@ export class BundlesTreeProvider implements vscode.TreeDataProvider<BundleTreeIt
     this.emitter.fire(undefined);
   }
 
-  getTreeItem(element: BundleTreeItem): vscode.TreeItem {
-    return element;
-  }
-
   getChildren(): BundleTreeItem[] {
     if (!this.deviceId) return [];
     return this.bundles.map((b) => new BundleTreeItem(this.deviceId!, b));
   }
 }
 
-export class ConfigsTreeProvider implements vscode.TreeDataProvider<ConfigTreeItem> {
-  private readonly emitter = new vscode.EventEmitter<ConfigTreeItem | undefined>();
-  public readonly onDidChangeTreeData = this.emitter.event;
-
+export class ConfigsTreeProvider extends BaseTreeProvider<ConfigTreeItem> {
   private deviceId: string | null = null;
   private configs: PackageConfig[] = [];
+  private hooked = new Set<string>();
 
-  public update(deviceId: string | null, configs: PackageConfig[]): void {
+  public update(deviceId: string | null, configs: PackageConfig[], hookedPackages: string[] = []): void {
     this.deviceId = deviceId;
     this.configs = configs;
+    this.hooked = new Set(hookedPackages);
     this.emitter.fire(undefined);
-  }
-
-  getTreeItem(element: ConfigTreeItem): vscode.TreeItem {
-    return element;
   }
 
   getChildren(): ConfigTreeItem[] {
     if (!this.deviceId) return [];
-    return this.configs.map((c) => new ConfigTreeItem(this.deviceId!, c));
+    return this.configs.map((c) => {
+      const pkg = c.targetPackage || c.packageName || '';
+      return new ConfigTreeItem(this.deviceId!, c, this.hooked.has(pkg));
+    });
   }
 }
