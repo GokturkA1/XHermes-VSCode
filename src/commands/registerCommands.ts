@@ -455,7 +455,7 @@ export function registerAllCommands(deps: CommandDeps): void {
     });
     if (!code?.trim()) return;
 
-    const res = await client.request<{ result?: unknown; error?: string; durationMs?: number }>(
+    const res = await client.request<{ value?: unknown; result?: unknown; error?: string | null; durationMs?: number }>(
       'repl.eval',
       { deviceId, packageName: pkg, code: code.trim(), timeoutMs: 10000 },
       15000,
@@ -465,7 +465,8 @@ export function registerAllCommands(deps: CommandDeps): void {
     if (res.error) {
       logChannel.appendLine(`[REPL ERR] ${res.error}`);
     } else {
-      const formatted = typeof res.result === 'string' ? res.result : JSON.stringify(res.result, null, 2);
+      const rawVal = res.value !== undefined ? res.value : res.result;
+      const formatted = typeof rawVal === 'string' ? rawVal : JSON.stringify(rawVal, null, 2);
       logChannel.appendLine(`[REPL <= ${pkg}${res.durationMs ? ` (${res.durationMs}ms)` : ''}]\n${formatted}`);
     }
   });
