@@ -85,7 +85,7 @@ export function buildZipBuffer(files: Array<{ name: string; data: Buffer }>): Bu
 function normalizeRelPath(raw: string): string {
   const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\.\//, '');
   if (!cleaned || cleaned.startsWith('/') || cleaned.includes('..')) {
-    throw new Error(`Güvensiz yol: '${raw}'`);
+    throw new Error(`Unsafe path: '${raw}'`);
   }
   return cleaned;
 }
@@ -98,21 +98,21 @@ export function packBundleFolderToBuffer(dirPath: string): {
   const absDir = path.resolve(dirPath);
   const manifestPath = path.join(absDir, 'manifest.json');
   if (!fs.existsSync(manifestPath)) {
-    throw new Error(`Klasörde manifest.json bulunamadı: ${absDir}`);
+    throw new Error(`manifest.json not found in folder: ${absDir}`);
   }
 
   const manifestBuf = fs.readFileSync(manifestPath);
   const manifest = JSON.parse(manifestBuf.toString('utf8'));
   if (manifest.manifest_version !== 1) {
-    throw new Error(`Desteklenmeyen manifest_version: ${manifest.manifest_version}`);
+    throw new Error(`Unsupported manifest_version: ${manifest.manifest_version}`);
   }
   const id = String(manifest.id || '').trim();
-  if (!ID_REGEX.test(id)) throw new Error(`Geçersiz manifest 'id': '${id}'`);
-  if (!String(manifest.name || '').trim()) throw new Error("Manifest 'name' alanı zorunludur.");
-  if (!String(manifest.version || '').trim()) throw new Error("Manifest 'version' alanı zorunludur.");
+  if (!ID_REGEX.test(id)) throw new Error(`Invalid manifest 'id': '${id}'`);
+  if (!String(manifest.name || '').trim()) throw new Error("Manifest 'name' field is required.");
+  if (!String(manifest.version || '').trim()) throw new Error("Manifest 'version' field is required.");
   const targetPackage = String(manifest.targetPackage || '').trim();
   if (targetPackage.toLowerCase() === 'android' || !PKG_REGEX.test(targetPackage)) {
-    throw new Error(`Geçersiz targetPackage: '${targetPackage}'`);
+    throw new Error(`Invalid targetPackage: '${targetPackage}'`);
   }
 
   const entries: Array<{ name: string; data: Buffer }> = [{ name: 'manifest.json', data: manifestBuf }];
@@ -122,11 +122,11 @@ export function packBundleFolderToBuffer(dirPath: string): {
     const rel = normalizeRelPath(relRaw);
     const full = path.join(absDir, rel);
     if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
-      throw new Error(`Eksik dosya: '${rel}'`);
+      throw new Error(`Missing file: '${rel}'`);
     }
     const data = fs.readFileSync(full);
     if (requireElf && (data.length < 4 || data[0] !== 0x7f || data[1] !== 0x45 || data[2] !== 0x4c || data[3] !== 0x46)) {
-      throw new Error(`Geçersiz ELF (.so) dosyası: '${rel}'`);
+      throw new Error(`Invalid ELF (.so) file: '${rel}'`);
     }
     if (!added.has(rel)) {
       added.add(rel);
@@ -141,11 +141,11 @@ export function packBundleFolderToBuffer(dirPath: string): {
 
   if (Array.isArray(manifest.libraries)) {
     manifest.libraries.forEach((lib: any, idx: number) => {
-      if (!lib?.file) throw new Error(`libraries[${idx}].file zorunludur.`);
+      if (!lib?.file) throw new Error(`libraries[${idx}].file is required.`);
       const abi = String(lib.abi || 'any').trim().toLowerCase();
-      if (!VALID_ABIS.has(abi)) throw new Error(`libraries[${idx}].abi geçersiz: '${abi}'`);
+      if (!VALID_ABIS.has(abi)) throw new Error(`Invalid libraries[${idx}].abi: '${abi}'`);
       const stage = String(lib.loadStage || 'before_bundle').trim().toLowerCase();
-      if (!VALID_STAGES.has(stage)) throw new Error(`libraries[${idx}].loadStage geçersiz: '${stage}'`);
+      if (!VALID_STAGES.has(stage)) throw new Error(`Invalid libraries[${idx}].loadStage: '${stage}'`);
       addFile(String(lib.file), true);
     });
   }
@@ -154,13 +154,13 @@ export function packBundleFolderToBuffer(dirPath: string): {
     const seen = new Set<string>();
     manifest.options.forEach((opt: any, idx: number) => {
       const key = String(opt?.key || '').trim();
-      if (!OPT_KEY_REGEX.test(key) || seen.has(key)) throw new Error(`options[${idx}].key geçersiz veya tekrar ediyor.`);
+      if (!OPT_KEY_REGEX.test(key) || seen.has(key)) throw new Error(`options[${idx}].key is invalid or duplicated.`);
       seen.add(key);
-      if (!String(opt?.label || '').trim()) throw new Error(`options[${idx}].label zorunludur.`);
+      if (!String(opt?.label || '').trim()) throw new Error(`options[${idx}].label is required.`);
       const type = String(opt?.type || '').trim().toLowerCase();
-      if (!VALID_OPT_TYPES.has(type)) throw new Error(`options[${idx}].type geçersiz: '${type}'`);
+      if (!VALID_OPT_TYPES.has(type)) throw new Error(`Invalid options[${idx}].type: '${type}'`);
       if (type === 'select' && (!Array.isArray(opt.choices) || opt.choices.length === 0)) {
-        throw new Error(`options[${idx}] (select) için choices zorunludur.`);
+        throw new Error(`options[${idx}] (select) requires non-empty choices.`);
       }
     });
   }

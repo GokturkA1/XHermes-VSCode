@@ -113,7 +113,7 @@ export class XhmpClient extends EventEmitter {
         perMessageDeflate: false,
         headers: {
           'ngrok-skip-browser-warning': 'true',
-          'User-Agent': 'XHermes-VSCode/1.2',
+          'User-Agent': 'XHermes-VSCode/1.7',
         },
       });
       this.ws = ws;
@@ -132,7 +132,19 @@ export class XhmpClient extends EventEmitter {
             protocolVersion: '1.0',
             role: 'client',
             clientName: 'XHermes-VSCode',
-            capabilities: ['scripts.crud', 'configs.crud', 'libs.crud', 'bundles.crud', 'apps.list', 'logs.subscribe'],
+            capabilities: [
+              'scripts.crud',
+              'configs.crud',
+              'libs.crud',
+              'libs.symbols',
+              'bundles.crud',
+              'apps.list',
+              'apps.restart',
+              'logs.subscribe',
+              'repl.eval',
+              'backup.export',
+              'backup.import',
+            ],
             auth: { token },
           });
           this.devices = Array.isArray(helloRes?.devices) ? helloRes.devices : [];
@@ -183,14 +195,14 @@ export class XhmpClient extends EventEmitter {
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-        reject(new Error('XHermes sunucusuna bağlı değil.'));
+        reject(new Error('Not connected to XHermes server.'));
         return;
       }
 
       const id = `vsc-${this.reqSeq++}`;
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`RPC zaman aşımı: ${method}`));
+        reject(new Error(`RPC timeout: ${method}`));
       }, timeoutMs);
 
       this.pending.set(id, { resolve, reject, timer });
@@ -226,11 +238,12 @@ export class XhmpClient extends EventEmitter {
         .filter((d) => d.deviceId !== params.device.deviceId)
         .concat(params.device);
       this.emit('devicesChanged', this.getDevices());
-      this.emit('log', `Cihaz bağlandı: ${params.device.deviceName} (${params.device.deviceId})`);
+      this.emit('log', `Device connected: ${params.device.deviceName} (${params.device.deviceId})`);
     } else if (msg.method === 'devices.disconnected' && params.deviceId) {
       this.devices = this.devices.filter((d) => d.deviceId !== params.deviceId);
+      this.emit('deviceDisconnected', params.deviceId);
       this.emit('devicesChanged', this.getDevices());
-      this.emit('log', `Cihaz ayrıldı: ${params.deviceId}`);
+      this.emit('log', `Device disconnected: ${params.deviceId}`);
     } else if (msg.method === 'scripts.changed') {
       this.emit('scriptsChanged', params.deviceId);
     } else if (msg.method === 'configs.changed') {
@@ -264,7 +277,7 @@ export class XhmpClient extends EventEmitter {
     }
     for (const [id, p] of this.pending.entries()) {
       clearTimeout(p.timer);
-      p.reject(new Error('Bağlantı kapatıldı'));
+      p.reject(new Error('Connection closed'));
       this.pending.delete(id);
     }
   }

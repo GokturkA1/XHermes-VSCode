@@ -4,7 +4,7 @@ import { DeviceSummary, DynamicLibrary, InstalledBundle, PackageConfig, SavedScr
 export class DeviceTreeItem extends vscode.TreeItem {
   constructor(public readonly device: DeviceSummary, isSelected: boolean) {
     super(device.deviceName, vscode.TreeItemCollapsibleState.None);
-    this.description = `${isSelected ? '★ Seçili • ' : ''}v${device.appVersion}`;
+    this.description = `${isSelected ? '★ Selected • ' : ''}v${device.appVersion}`;
     this.tooltip = `ID: ${device.deviceId}\nPlatform: ${device.platform}\nCapabilities: ${device.capabilities.join(', ')}`;
     this.iconPath = new vscode.ThemeIcon(isSelected ? 'device-mobile' : 'vm-outline');
     this.command = {
@@ -34,8 +34,8 @@ export class ConfigTreeItem extends vscode.TreeItem {
   constructor(public readonly deviceId: string, public readonly config: PackageConfig) {
     super(config.targetPackage, vscode.TreeItemCollapsibleState.None);
     const flags: string[] = [];
-    if (config.enabled) flags.push('Aktif');
-    else flags.push('Pasif');
+    if (config.enabled) flags.push('Active');
+    else flags.push('Inactive');
     if (config.blockOriginalBundle) flags.push('Block');
     if (config.injectWebView) flags.push('WebView');
     if (config.hollowProcess) flags.push('Hollow');
@@ -101,7 +101,7 @@ export class LibraryTreeItem extends vscode.TreeItem {
     super(lib.name, vscode.TreeItemCollapsibleState.None);
     const sizeLabel = lib.sizeBytes ? `${(lib.sizeBytes / 1024).toFixed(1)} KB` : '';
     this.description = [
-      lib.enabled ? 'Aktif' : 'Pasif',
+      lib.enabled ? 'Active' : 'Inactive',
       lib.loadStage,
       `ABI:${lib.abi}`,
       sizeLabel,
@@ -147,7 +147,7 @@ export class LibrariesTreeProvider implements vscode.TreeDataProvider<LibraryTre
 export class BundleTreeItem extends vscode.TreeItem {
   constructor(public readonly deviceId: string, public readonly bundle: InstalledBundle) {
     super(bundle.name, vscode.TreeItemCollapsibleState.None);
-    this.description = `${bundle.enabled ? 'Aktif' : 'Pasif'} • v${bundle.version} • ${bundle.targetPackage}`;
+    this.description = `${bundle.enabled ? 'Active' : 'Inactive'} • v${bundle.version} • ${bundle.targetPackage}`;
     this.tooltip = `${bundle.name} v${bundle.version}\nID: ${bundle.id}\nTarget: ${bundle.targetPackage}${
       bundle.description ? `\n${bundle.description}` : ''
     }`;

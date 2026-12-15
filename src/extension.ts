@@ -44,7 +44,7 @@ export function activate(context: vscode.ExtensionContext): void {
   let selectedDeviceId: string | null = null;
   let latestScripts: SavedScript[] = [];
   let latestConfigs: PackageConfig[] = [];
-  let logStreaming = false;
+  const logStreamingDeviceIds = new Set<string>();
 
   const devicesProvider = new DevicesTreeProvider();
   const scriptsProvider = new ScriptsTreeProvider();
@@ -53,25 +53,27 @@ export function activate(context: vscode.ExtensionContext): void {
   const configsProvider = new ConfigsTreeProvider();
 
   const fsProvider = new XHermesFileSystemProvider(client, (deviceId, script) => {
-    output.appendLine(`[Sync] Kaydedildi: ${script.name} -> ${deviceId}`);
-    vscode.window.setStatusBarMessage(`XHermes: '${script.name}' cihaza senkronize edildi`, 3000);
+    output.appendLine(`[Sync] Saved: ${script.name} -> ${deviceId}`);
+    vscode.window.setStatusBarMessage(`XHermes: Synced '${script.name}' to device`, 3000);
   });
 
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBar.command = 'xhermes.connect';
   statusBar.text = '$(plug) XHermes: Disconnected';
-  statusBar.tooltip = 'XHermes Remote Server bağlantısını yapılandır';
+  statusBar.tooltip = 'Configure XHermes Remote Server connection';
   statusBar.show();
 
   const updateStatusBar = () => {
     const state = client.getState();
     const count = client.getDevices().length;
     if (state === 'connected') {
-      statusBar.text = `$(radio-tower) XHermes: ${count} cihaz`;
+      const label = count === 1 ? '1 device' : `${count} devices`;
+      const logSuffix = logStreamingDeviceIds.size > 0 ? ' • Logs ON' : '';
+      statusBar.text = `$(radio-tower) XHermes: ${label}${logSuffix}`;
     } else if (state === 'connecting') {
-      statusBar.text = '$(sync~spin) XHermes: Bağlanıyor...';
+      statusBar.text = '$(sync~spin) XHermes: Connecting...';
     } else {
-      statusBar.text = '$(plug) XHermes: Bağlı Değil';
+      statusBar.text = '$(plug) XHermes: Disconnected';
     }
   };
 
@@ -116,18 +118,28 @@ export function activate(context: vscode.ExtensionContext): void {
       libsProvider.update(selectedDeviceId, libs);
       configsProvider.update(selectedDeviceId, configs);
     } catch (err: any) {
-      output.appendLine(`[Error] Veri yenilenemedi: ${err.message}`);
+      output.appendLine(`[Error] Failed to refresh device data: ${err.message}`);
     }
   };
 
-  client.on('stateChanged', () => updateStatusBar());
+  client.on('stateChanged', (state: string) => {
+    if (state === 'disconnected') {
+      logStreamingDeviceIds.clear();
+    }
+    updateStatusBar();
+  });
+  client.on('deviceDisconnected', (deviceId: string) => {
+    logStreamingDeviceIds.delete(deviceId);
+    updateStatusBar();
+  });
   client.on('log', (msg: string) => output.appendLine(msg));
   client.on('logEntry', (entry: any) => {
     const ts = entry?.timestamp || new Date().toLocaleTimeString();
     const lvl = String(entry?.level || 'info').toUpperCase();
     const tag = entry?.tag || 'XHermes';
     const cat = String(entry?.category || 'xhermes').toUpperCase();
-    deviceLogsOutput.appendLine(`[${ts}] [${lvl}] [${tag}/${cat}] ${entry?.message || ''}`);
+    const dev = entry?.deviceId ? `[${entry.deviceId}] ` : '';
+    deviceLogsOutput.appendLine(`[${ts}] ${dev}[${lvl}] [${tag}/${cat}] ${entry?.message || ''}`);
   });
   client.on('devicesChanged', (devices: DeviceSummary[]) => {
     updateStatusBar();
@@ -164,7 +176,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const cfg = vscode.workspace.getConfiguration('xhermes');
       const currentUrl = cfg.get<string>('serverUrl', 'ws://127.0.0.1:8787');
       const serverUrl = await vscode.window.showInputBox({
-        prompt: 'XHermes-Remote-Server adresini girin (ws:// veya wss://)',
+        prompt: 'Enter XHermes-Remote-Server URL (ws:// or wss://)',
         value: currentUrl,
         ignoreFocusOut: true,
       });
@@ -184,25 +196,25 @@ export function activate(context: vscode.ExtensionContext): void {
 
       try {
         const devices = await client.connect(serverUrl, token);
-        output.appendLine(`[Connected] ${serverUrl} (${devices.length} cihaz)`);
+        output.appendLine(`[Connected] ${serverUrl} (${devices.length} devices)`);
         vscode.window.showInformationMessage(
-          `XHermes Remote Server bağlantısı kuruldu (${devices.length} bağlı cihaz).`,
+          `Connected to XHermes Remote Server (${devices.length} connected device${devices.length === 1 ? '' : 's'}).`,
         );
         await refreshSelectedDeviceData();
       } catch (err: any) {
         output.appendLine(`[Connect Error] ${err.message}`);
-        vscode.window.showErrorMessage(`XHermes bağlantı hatası: ${err.message}`);
+        vscode.window.showErrorMessage(`XHermes connection failed: ${err.message}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.disconnect', () => {
       client.disconnect();
-      vscode.window.showInformationMessage('XHermes bağlantısı kesildi.');
+      vscode.window.showInformationMessage('Disconnected from XHermes Remote Server.');
     }),
 
     vscode.commands.registerCommand('xhermes.refresh', async () => {
       if (client.getState() !== 'connected') {
-        vscode.window.showWarningMessage('Önce XHermes sunucusuna bağlanın.');
+        vscode.window.showWarningMessage('Connect to the XHermes server first.');
         return;
       }
       try {
@@ -210,7 +222,7 @@ export function activate(context: vscode.ExtensionContext): void {
         devicesProvider.update(res?.devices ?? [], selectedDeviceId);
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Yenileme hatası: ${err.message}`);
+        vscode.window.showErrorMessage(`Refresh failed: ${err.message}`);
       }
     }),
 
@@ -229,18 +241,18 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand('xhermes.createScript', async () => {
       if (!selectedDeviceId) {
-        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Select a connected Android device first.');
         return;
       }
-      const name = await vscode.window.showInputBox({ prompt: 'Yeni script adı' });
+      const name = await vscode.window.showInputBox({ prompt: 'New script name' });
       if (!name?.trim()) return;
 
       const typePick = await vscode.window.showQuickPick(
         [
-          { label: 'Pre-Script (Orijinal bundle öncesi)', value: 'pre' as const },
-          { label: 'Post-Script (Orijinal bundle sonrası)', value: 'post' as const },
+          { label: 'Pre-Script (Before original bundle)', value: 'pre' as const },
+          { label: 'Post-Script (After original bundle)', value: 'post' as const },
         ],
-        { placeHolder: 'Script tipini seçin' },
+        { placeHolder: 'Select script type' },
       );
       if (!typePick) return;
 
@@ -262,18 +274,18 @@ export function activate(context: vscode.ExtensionContext): void {
         await vscode.languages.setTextDocumentLanguage(doc, 'javascript');
         await vscode.window.showTextDocument(doc, { preview: false });
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Script oluşturulamadı: ${err.message}`);
+        vscode.window.showErrorMessage(`Failed to create script: ${err.message}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.deleteScript', async (item: ScriptTreeItem) => {
       if (!item?.script) return;
       const confirm = await vscode.window.showWarningMessage(
-        `'${item.script.name}' scripti cihazdan kalıcı olarak silinsin mi?`,
+        `Permanently delete script '${item.script.name}' from device?`,
         { modal: true },
-        'Sil',
+        'Delete',
       );
-      if (confirm !== 'Sil') return;
+      if (confirm !== 'Delete') return;
       try {
         await client.request('scripts.delete', {
           deviceId: item.deviceId,
@@ -281,7 +293,7 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Script silinemedi: ${err.message}`);
+        vscode.window.showErrorMessage(`Failed to delete script: ${err.message}`);
       }
     }),
 
@@ -296,14 +308,14 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Hedef uygulama güncellenemedi: ${err.message}`);
+        vscode.window.showErrorMessage(`Failed to update target app: ${err.message}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.uploadLibrary', async () => {
       const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce sunucuya bağlanıp bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Connect to the server and select a connected Android device first.');
         return;
       }
       selectedDeviceId = targetDeviceId;
@@ -324,7 +336,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const fileName = path.basename(fileUri.fsPath || fileUri.path);
 
       const customNameInput = await vscode.window.showInputBox({
-        prompt: 'Kütüphane görünen adı (opsiyonel — boş bırakılırsa dosya adı kullanılır)',
+        prompt: 'Library display name (optional — defaults to file name)',
         placeHolder: fileName,
         value: '',
         ignoreFocusOut: true,
@@ -334,12 +346,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
       const stagePick = await vscode.window.showQuickPick(
         [
-          { label: 'before_bundle (Önerilen - Hermes/JSI öncesi)', value: 'before_bundle' as LibraryLoadStage },
-          { label: 'early (Application.attach sonrası, SoLoader öncesi)', value: 'early' as LibraryLoadStage },
-          { label: 'after_bundle (JS bundle yüklendikten sonra)', value: 'after_bundle' as LibraryLoadStage },
+          { label: 'before_bundle (Recommended - before Hermes/JSI)', value: 'before_bundle' as LibraryLoadStage },
+          { label: 'early (After Application.attach, before SoLoader)', value: 'early' as LibraryLoadStage },
+          { label: 'after_bundle (After JS bundle loads)', value: 'after_bundle' as LibraryLoadStage },
         ],
         {
-          placeHolder: `${displayName} için yükleme aşamasını seçin`,
+          placeHolder: `Select load stage for ${displayName}`,
           ignoreFocusOut: true,
         },
       );
@@ -347,22 +359,22 @@ export function activate(context: vscode.ExtensionContext): void {
 
       const abiPick = await vscode.window.showQuickPick(
         [
-          { label: 'any (Otomatik / Tüm ABI)', value: 'any' as LibraryAbi },
+          { label: 'any (Auto / All ABIs)', value: 'any' as LibraryAbi },
           { label: 'arm64-v8a', value: 'arm64-v8a' as LibraryAbi },
           { label: 'armeabi-v7a', value: 'armeabi-v7a' as LibraryAbi },
           { label: 'x86_64', value: 'x86_64' as LibraryAbi },
           { label: 'x86', value: 'x86' as LibraryAbi },
         ],
         {
-          placeHolder: 'Hedef ABI seçin',
+          placeHolder: 'Select target ABI',
           ignoreFocusOut: true,
         },
       );
       if (!abiPick) return;
 
       const hermesExportHint = await vscode.window.showInputBox({
-        prompt: 'Hermes globalThis/NativeModule export adı (opsiyonel, boş bırakılabilir)',
-        placeHolder: 'örn: MyNativePlugin',
+        prompt: 'Hermes globalThis / NativeModule export name (optional)',
+        placeHolder: 'e.g. MyNativePlugin',
         ignoreFocusOut: true,
       });
       if (hermesExportHint === undefined) return;
@@ -371,7 +383,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Notification,
-            title: `XHermes: '${displayName}' cihaza yükleniyor...`,
+            title: `XHermes: Uploading '${displayName}' to device...`,
             cancellable: false,
           },
           async () => {
@@ -387,7 +399,7 @@ export function activate(context: vscode.ExtensionContext): void {
               hermesExportHint: hermesExportHint.trim() || undefined,
             };
 
-            output.appendLine(`[Upload] Başlatıldı: ${displayName} (${fileName}, ${(rawBytes.byteLength / 1024).toFixed(1)} KB) -> ${targetDeviceId}`);
+            output.appendLine(`[Upload] Started: ${displayName} (${fileName}, ${(rawBytes.byteLength / 1024).toFixed(1)} KB) -> ${targetDeviceId}`);
             await client.request(
               'libs.upload',
               {
@@ -397,14 +409,14 @@ export function activate(context: vscode.ExtensionContext): void {
               },
               60000,
             );
-            output.appendLine(`[Upload] Tamamlandı: ${displayName}`);
+            output.appendLine(`[Upload] Completed: ${displayName}`);
           },
         );
-        vscode.window.showInformationMessage(`'${displayName}' cihaza yüklendi (${stagePick.value}).`);
+        vscode.window.showInformationMessage(`Uploaded '${displayName}' to device (${stagePick.value}).`);
         await refreshSelectedDeviceData();
       } catch (err: any) {
         output.appendLine(`[Upload Error] ${err?.message || err}`);
-        vscode.window.showErrorMessage(`.so yüklenemedi: ${err?.message || err}`);
+        vscode.window.showErrorMessage(`Failed to upload .so: ${err?.message || err}`);
       }
     }),
 
@@ -417,18 +429,18 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Kütüphane güncellenemedi: ${err.message}`);
+        vscode.window.showErrorMessage(`Failed to update library: ${err.message}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.deleteLibrary', async (item: LibraryTreeItem) => {
       if (!item?.lib) return;
       const confirm = await vscode.window.showWarningMessage(
-        `'${item.lib.name}' kütüphanesi cihazdan silinsin mi?`,
+        `Delete library '${item.lib.name}' from device?`,
         { modal: true },
-        'Sil',
+        'Delete',
       );
-      if (confirm !== 'Sil') return;
+      if (confirm !== 'Delete') return;
       try {
         await client.request('libs.delete', {
           deviceId: item.deviceId,
@@ -436,14 +448,14 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Kütüphane silinemedi: ${err.message}`);
+        vscode.window.showErrorMessage(`Failed to delete library: ${err.message}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.packAndInstallBundle', async () => {
       const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce sunucuya bağlanıp bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Connect to the server and select a connected Android device first.');
         return;
       }
       selectedDeviceId = targetDeviceId;
@@ -454,10 +466,10 @@ export function activate(context: vscode.ExtensionContext): void {
       if (wsWithManifest) {
         const pick = await vscode.window.showQuickPick(
           [
-            { label: `$(folder) Çalışma Alanını Paketle: ${wsWithManifest.name}`, value: wsWithManifest.uri.fsPath },
-            { label: '$(file-directory) Başka Klasör Seç...', value: '__pick__' },
+            { label: `$(folder) Pack Workspace Folder: ${wsWithManifest.name}`, value: wsWithManifest.uri.fsPath },
+            { label: '$(file-directory) Choose Another Folder...', value: '__pick__' },
           ],
-          { placeHolder: 'Paketlenecek .xhermes modül klasörünü seçin' },
+          { placeHolder: 'Select the .xhermes module folder to pack' },
         );
         if (!pick) return;
         folderPath = pick.value === '__pick__' ? null : pick.value;
@@ -468,7 +480,7 @@ export function activate(context: vscode.ExtensionContext): void {
           canSelectMany: false,
           canSelectFiles: false,
           canSelectFolders: true,
-          openLabel: 'Paketle ve Cihaza Kur',
+          openLabel: 'Pack & Install to Device',
         });
         if (!picked || picked.length === 0) return;
         folderPath = picked[0].fsPath;
@@ -480,7 +492,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Notification,
-            title: `XHermes: '${manifest.name}' v${manifest.version} paketlenip kuruluyor...`,
+            title: `XHermes: Packing & installing '${manifest.name}' v${manifest.version}...`,
             cancellable: false,
           },
           async () => {
@@ -492,33 +504,33 @@ export function activate(context: vscode.ExtensionContext): void {
           },
         );
         output.appendLine(
-          `[Pack & Install] '${manifest.name}' v${manifest.version} (${fileCount} dosya, ${(zipBuffer.length / 1024).toFixed(1)} KB) -> ${targetDeviceId}`,
+          `[Pack & Install] '${manifest.name}' v${manifest.version} (${fileCount} files, ${(zipBuffer.length / 1024).toFixed(1)} KB) -> ${targetDeviceId}`,
         );
         await refreshSelectedDeviceData();
         const saveChoice = await vscode.window.showInformationMessage(
-          `Modül paketlenip kuruldu: ${manifest.name} v${manifest.version}`,
-          '.xhermes Dosyasını Kaydet',
+          `Module packed and installed: ${manifest.name} v${manifest.version}`,
+          'Save .xhermes File',
         );
-        if (saveChoice === '.xhermes Dosyasını Kaydet') {
+        if (saveChoice === 'Save .xhermes File') {
           const saveUri = await vscode.window.showSaveDialog({
             defaultUri: vscode.Uri.file(path.join(path.dirname(folderPath), `${manifest.id}-v${manifest.version}.xhermes`)),
             filters: { 'XHermes Bundle': ['xhermes', 'zip'] },
           });
           if (saveUri) {
             await vscode.workspace.fs.writeFile(saveUri, zipBuffer);
-            vscode.window.showInformationMessage(`Kaydedildi: ${saveUri.fsPath}`);
+            vscode.window.showInformationMessage(`Saved: ${saveUri.fsPath}`);
           }
         }
       } catch (err: any) {
         output.appendLine(`[Pack & Install Error] ${err?.message || err}`);
-        vscode.window.showErrorMessage(`Paketleme/Kurulum hatası: ${err?.message || err}`);
+        vscode.window.showErrorMessage(`Pack/Install error: ${err?.message || err}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.installBundle', async () => {
       const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce sunucuya bağlanıp bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Connect to the server and select a connected Android device first.');
         return;
       }
       selectedDeviceId = targetDeviceId;
@@ -542,7 +554,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const rawBytes = await vscode.workspace.fs.readFile(fileUri);
         if (rawBytes.byteLength < 4 || rawBytes[0] !== 0x50 || rawBytes[1] !== 0x4b) {
           vscode.window.showErrorMessage(
-            `Geçersiz paket türü: '${fileName}' geçerli bir ZIP (.zip / .xhermes) arşivi değil.`,
+            `Invalid bundle: '${fileName}' is not a valid ZIP (.zip / .xhermes) archive.`,
           );
           return;
         }
@@ -552,7 +564,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Notification,
-            title: `XHermes: '${fileName}' paketi cihaza kuruluyor...`,
+            title: `XHermes: Installing '${fileName}' to device...`,
             cancellable: false,
           },
           async () => {
@@ -564,12 +576,12 @@ export function activate(context: vscode.ExtensionContext): void {
             if (res?.bundle?.name) installedName = `${res.bundle.name} v${res.bundle.version}`;
           },
         );
-        output.appendLine(`[Bundle] Kuruldu: ${installedName} -> ${targetDeviceId}`);
-        vscode.window.showInformationMessage(`Modül kuruldu: ${installedName}`);
+        output.appendLine(`[Bundle] Installed: ${installedName} -> ${targetDeviceId}`);
+        vscode.window.showInformationMessage(`Module installed: ${installedName}`);
         await refreshSelectedDeviceData();
       } catch (err: any) {
         output.appendLine(`[Bundle Error] ${err?.message || err}`);
-        vscode.window.showErrorMessage(`Paket kurulamadı: ${err?.message || err}`);
+        vscode.window.showErrorMessage(`Failed to install bundle: ${err?.message || err}`);
       }
     }),
 
@@ -583,18 +595,18 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Modül güncellenemedi: ${err.message}`);
+        vscode.window.showErrorMessage(`Failed to update module: ${err.message}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.deleteBundle', async (item: BundleTreeItem) => {
       if (!item?.bundle) return;
       const confirm = await vscode.window.showWarningMessage(
-        `'${item.bundle.name}' modülü kaldırılsın mı?`,
+        `Uninstall module '${item.bundle.name}'?`,
         { modal: true },
-        'Kaldır',
+        'Uninstall',
       );
-      if (confirm !== 'Kaldır') return;
+      if (confirm !== 'Uninstall') return;
       try {
         await client.request('bundles.delete', {
           deviceId: item.deviceId,
@@ -602,7 +614,7 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Modül kaldırılamadı: ${err.message}`);
+        vscode.window.showErrorMessage(`Failed to uninstall module: ${err.message}`);
       }
     }),
 
@@ -619,7 +631,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('xhermes.openAppsManager', async (item?: ConfigTreeItem) => {
       const targetDeviceId = item?.deviceId ?? selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce sunucuya bağlanıp bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Connect to the server and select a connected Android device first.');
         return;
       }
       selectedDeviceId = targetDeviceId;
@@ -636,18 +648,18 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('xhermes.evalRepl', async (item?: ConfigTreeItem) => {
       const targetDeviceId = item?.deviceId ?? selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Select a connected Android device first.');
         return;
       }
       let pkg = item?.config?.targetPackage;
       if (!pkg) {
         if (latestConfigs.length === 0) {
-          vscode.window.showWarningMessage('Cihazda kayıtlı hedef uygulama bulunamadı.');
+          vscode.window.showWarningMessage('No configured target apps found on this device.');
           return;
         }
         const pick = await vscode.window.showQuickPick(
-          latestConfigs.map((c) => ({ label: c.targetPackage, description: c.enabled ? 'Aktif' : 'Pasif' })),
-          { placeHolder: 'Hermes REPL için çalışan hedef uygulamayı seçin' },
+          latestConfigs.map((c) => ({ label: c.targetPackage, description: c.enabled ? 'Active' : 'Inactive' })),
+          { placeHolder: 'Select a running target app for Hermes REPL' },
         );
         if (!pick) return;
         pkg = pick.label;
@@ -659,7 +671,7 @@ export function activate(context: vscode.ExtensionContext): void {
         : '';
 
       const code = await vscode.window.showInputBox({
-        prompt: `${pkg} Hermes çalışma zamanında çalıştırılacak JS ifadesi`,
+        prompt: `JS expression to evaluate in ${pkg} Hermes runtime`,
         value: selectedText || 'globalThis.__XHermes.version',
         placeHolder: 'globalThis.__XHermes',
       });
@@ -676,32 +688,32 @@ export function activate(context: vscode.ExtensionContext): void {
           output.appendLine(`[REPL <= ${pkg} (${res.durationMs ?? 0}ms)]\n${res.value}`);
         } else {
           output.appendLine(`[REPL ERR ${pkg}] ${res.error || 'Evaluation failed'}`);
-          vscode.window.showErrorMessage(`Hermes REPL hatası: ${res.error || 'Bilinmeyen hata'}`);
+          vscode.window.showErrorMessage(`Hermes REPL error: ${res.error || 'Unknown error'}`);
         }
       } catch (err: any) {
         output.appendLine(`[REPL ERR ${pkg}] ${err?.message || String(err)}`);
-        vscode.window.showErrorMessage(`Hermes REPL başarısız: ${err?.message || String(err)}`);
+        vscode.window.showErrorMessage(`Hermes REPL failed: ${err?.message || String(err)}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.restartApp', async (item?: ConfigTreeItem) => {
       const targetDeviceId = item?.deviceId ?? selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Select a connected Android device first.');
         return;
       }
       let pkg = item?.config?.targetPackage;
       if (!pkg) {
         if (latestConfigs.length === 0) {
-          vscode.window.showWarningMessage('Yeniden başlatılacak kayıtlı hedef uygulama yok.');
+          vscode.window.showWarningMessage('No configured target apps to restart.');
           return;
         }
         const picked = await vscode.window.showQuickPick(
           latestConfigs.map((c) => ({
             label: c.targetPackage,
-            description: c.enabled ? 'Aktif' : 'Pasif',
+            description: c.enabled ? 'Active' : 'Inactive',
           })),
-          { placeHolder: 'Yeniden başlatılacak hedef uygulamayı seçin' },
+          { placeHolder: 'Select target app to restart' },
         );
         if (!picked) return;
         pkg = picked.label;
@@ -712,49 +724,54 @@ export function activate(context: vscode.ExtensionContext): void {
           packageName: pkg,
         });
         vscode.window.showInformationMessage(
-          `Uygulama yeniden başlatıldı: ${pkg}${res?.usedRoot ? ' (root)' : ''}`,
+          `Restarted app: ${pkg}${res?.usedRoot ? ' (root)' : ''}`,
         );
       } catch (err: any) {
-        const msg = String(err?.message || err);
-        vscode.window.showErrorMessage(
-          msg.includes('Method not found')
-            ? 'Uzaktan yeniden başlatma için cihazda XHermes Android v1.4.0+ kurulu olmalıdır.'
-            : `Yeniden başlatma hatası: ${msg}`,
-        );
+        vscode.window.showErrorMessage(`Failed to restart app: ${err?.message || err}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.toggleLogStream', async () => {
-      const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
-      if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+      const devices = client.getDevices();
+      if (!devices.length) {
+        vscode.window.showWarningMessage('Select a connected Android device first.');
         return;
       }
+      let targetDeviceId = selectedDeviceId ?? devices[0].deviceId;
+      if (devices.length > 1) {
+        const pick = await vscode.window.showQuickPick(
+          devices.map((d) => ({
+            label: d.deviceName,
+            description: `${d.deviceId}${logStreamingDeviceIds.has(d.deviceId) ? ' • Streaming ON' : ''}`,
+            deviceId: d.deviceId,
+          })),
+          { placeHolder: 'Select device to start/stop live logcat stream' },
+        );
+        if (!pick) return;
+        targetDeviceId = pick.deviceId;
+      }
       try {
-        if (logStreaming) {
+        if (logStreamingDeviceIds.has(targetDeviceId)) {
           await client.request('logs.stop', { deviceId: targetDeviceId });
-          logStreaming = false;
-          vscode.window.showInformationMessage('Canlı cihaz log akışı durduruldu.');
+          logStreamingDeviceIds.delete(targetDeviceId);
+          updateStatusBar();
+          vscode.window.showInformationMessage(`Stopped live log stream (${targetDeviceId}).`);
         } else {
           await client.request('logs.start', { deviceId: targetDeviceId });
-          logStreaming = true;
+          logStreamingDeviceIds.add(targetDeviceId);
+          updateStatusBar();
           deviceLogsOutput.show(true);
-          vscode.window.showInformationMessage('Canlı cihaz log akışı başlatıldı (XHermes Device Logs).');
+          vscode.window.showInformationMessage(`Started live log stream (${targetDeviceId} — XHermes Device Logs).`);
         }
       } catch (err: any) {
-        const msg = String(err?.message || err);
-        vscode.window.showErrorMessage(
-          msg.includes('Method not found')
-            ? 'Canlı log akışı için cihazda XHermes Android v1.4.0+ kurulu olmalıdır.'
-            : `Log akışı hatası: ${msg}`,
-        );
+        vscode.window.showErrorMessage(`Log stream error: ${err?.message || err}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.exportBackup', async () => {
       const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Select a connected Android device first.');
         return;
       }
       try {
@@ -764,27 +781,27 @@ export function activate(context: vscode.ExtensionContext): void {
         const saveUri = await vscode.window.showSaveDialog({
           defaultUri: vscode.Uri.file(`xhermes-backup-${targetDeviceId}.json`),
           filters: { JSON: ['json'] },
-          saveLabel: 'Yedeği Kaydet',
+          saveLabel: 'Save Backup',
         });
         if (!saveUri) return;
         const data = Buffer.from(JSON.stringify(res.backup || res, null, 2), 'utf8');
         await vscode.workspace.fs.writeFile(saveUri, data);
-        vscode.window.showInformationMessage(`XHermes yedeği kaydedildi: ${saveUri.fsPath}`);
+        vscode.window.showInformationMessage(`XHermes backup saved: ${saveUri.fsPath}`);
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Yedekleme hatası: ${err?.message || err}`);
+        vscode.window.showErrorMessage(`Backup export failed: ${err?.message || err}`);
       }
     }),
 
     vscode.commands.registerCommand('xhermes.importBackup', async () => {
       const targetDeviceId = selectedDeviceId ?? client.getDevices()[0]?.deviceId ?? null;
       if (!targetDeviceId) {
-        vscode.window.showWarningMessage('Önce bağlı bir Android cihaz seçin.');
+        vscode.window.showWarningMessage('Select a connected Android device first.');
         return;
       }
       const files = await vscode.window.showOpenDialog({
         canSelectMany: false,
         filters: { JSON: ['json'] },
-        openLabel: 'Yedek Seç ve Geri Yükle',
+        openLabel: 'Select Backup & Restore',
       });
       if (!files || files.length === 0) return;
       try {
@@ -795,11 +812,11 @@ export function activate(context: vscode.ExtensionContext): void {
           backup,
         });
         vscode.window.showInformationMessage(
-          `Yedek geri yüklendi (${res.configsCount} uygulama, ${res.scriptsCount} betik).`,
+          `Backup restored (${res.configsCount} apps, ${res.scriptsCount} scripts).`,
         );
         await refreshSelectedDeviceData();
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Geri yükleme hatası: ${err?.message || err}`);
+        vscode.window.showErrorMessage(`Backup restore failed: ${err?.message || err}`);
       }
     }),
   );

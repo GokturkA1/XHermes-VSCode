@@ -99,7 +99,7 @@ export function openBundleDetailPanel(
 ): void {
   const panel = vscode.window.createWebviewPanel(
     'xhermesBundleDetail',
-    `Modül: ${bundle.name}`,
+    `Module: ${bundle.name}`,
     vscode.ViewColumn.Active,
     { enableScripts: true },
   );
@@ -107,7 +107,7 @@ export function openBundleDetailPanel(
   const settings = (bundle as any).settings || {};
   const flags = [
     ['Block Original Bundle', Boolean(settings.blockOriginalBundle)],
-    ['WebView Enjekte Et', Boolean(settings.injectWebView)],
+    ['Inject WebView', Boolean(settings.injectWebView)],
     ['WebView Debugging', Boolean(settings.enableWebViewDebugging)],
     ['Hollow Process', Boolean(settings.hollowProcess)],
   ];
@@ -117,8 +117,8 @@ export function openBundleDetailPanel(
   const optionsCard = optsSchema.length
     ? `<div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:8px">
-          <h2 style="margin:0">Modül Ayarları (${optsSchema.length})</h2>
-          <button id="saveOptsBtn">Ayarları Kaydet</button>
+          <h2 style="margin:0">Module Options (${optsSchema.length})</h2>
+          <button id="saveOptsBtn">Save Options</button>
         </div>
         ${optsSchema
           .map((opt) => {
@@ -152,37 +152,37 @@ export function openBundleDetailPanel(
   <div class="header">
     <div>
       <h1>${esc(bundle.name)} <span class="pill">v${esc(bundle.version)}</span></h1>
-      <div class="sub">ID: ${esc(bundle.id)} • Hedef: ${esc(bundle.targetPackage)}</div>
+      <div class="sub">ID: ${esc(bundle.id)} • Target: ${esc(bundle.targetPackage)}</div>
     </div>
     <div class="row">
-      <button id="restartBtn" class="secondary">↻ Yeniden Başlat</button>
-      <button id="toggleBtn">${bundle.enabled ? '● Aktif (Kapat)' : '○ Pasif (Aç)'}</button>
-      <button id="delBtn" class="danger">Modülü Kaldır</button>
+      <button id="restartBtn" class="secondary">↻ Restart App</button>
+      <button id="toggleBtn">${bundle.enabled ? '● Active (Disable)' : '○ Inactive (Enable)'}</button>
+      <button id="delBtn" class="danger">Uninstall Module</button>
     </div>
   </div>
   ${optionsCard}
-  ${bundle.description ? `<div class="card"><h2>Açıklama</h2><div>${esc(bundle.description)}</div></div>` : ''}
+  ${bundle.description ? `<div class="card"><h2>Description</h2><div>${esc(bundle.description)}</div></div>` : ''}
   <div class="card">
-    <h2>Modül Bilgileri</h2>
+    <h2>Module Information</h2>
     <div class="grid">
-      <div class="kv"><div class="k">Hedef Paket</div><div class="v">${esc(bundle.targetPackage)}</div></div>
-      <div class="kv"><div class="k">Yazar</div><div class="v">${esc(bundle.author || '—')}</div></div>
+      <div class="kv"><div class="k">Target Package</div><div class="v">${esc(bundle.targetPackage)}</div></div>
+      <div class="kv"><div class="k">Author</div><div class="v">${esc(bundle.author || '—')}</div></div>
       <div class="kv"><div class="k">Manifest</div><div class="v">v${esc(bundle.manifestVersion || 1)}</div></div>
-      <div class="kv"><div class="k">Kurulum</div><div class="v">${bundle.installedAt ? esc(new Date(bundle.installedAt).toLocaleString()) : '—'}</div></div>
+      <div class="kv"><div class="k">Installed At</div><div class="v">${bundle.installedAt ? esc(new Date(bundle.installedAt).toLocaleString()) : '—'}</div></div>
     </div>
   </div>
   <div class="card">
-    <h2>Kapsam Ayarları</h2>
+    <h2>Scope Settings</h2>
     <div class="row">
       ${flags.map(([k, on]) => `<span class="pill ${on ? 'ok' : ''}">${on ? '✓' : '✕'} ${k}</span>`).join('')}
       ${settings.webViewUrl ? `<span class="pill">URL: ${esc(settings.webViewUrl)}</span>` : ''}
     </div>
   </div>
   <div class="card">
-    <h2>Gömülü .so Kütüphaneleri (${(bundle.libraries || []).length})</h2>
+    <h2>Embedded .so Libraries (${(bundle.libraries || []).length})</h2>
     ${(bundle.libraries || []).length
-      ? `<div class="grid">${bundle.libraries.map((l, idx) => `<div class="kv"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div style="min-width:0;flex:1"><div class="k">${esc(l.loadStage)} • ${esc(l.abi)}</div><div class="v">${esc(l.name)} (${fmtSize(l.sizeBytes)})</div></div><button class="secondary" data-lib-idx="${idx}" style="padding:4px 8px;font-size:11px">ƒ Semboller</button></div></div>`).join('')}</div>`
-      : '<div class="sub">Gömülü kütüphane yok.</div>'}
+      ? `<div class="grid">${bundle.libraries.map((l, idx) => `<div class="kv"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div style="min-width:0;flex:1"><div class="k">${esc(l.loadStage)} • ${esc(l.abi)}</div><div class="v">${esc(l.name)} (${fmtSize(l.sizeBytes)})</div></div><button class="secondary" data-lib-idx="${idx}" style="padding:4px 8px;font-size:11px">ƒ Symbols</button></div></div>`).join('')}</div>`
+      : '<div class="sub">No embedded libraries.</div>'}
   </div>
   ${bundle.preScript ? `<div class="card"><h2>Pre-Script</h2><pre>${esc(bundle.preScript)}</pre></div>` : ''}
   ${bundle.postScript ? `<div class="card"><h2>Post-Script</h2><pre>${esc(bundle.postScript)}</pre></div>` : ''}
@@ -220,25 +220,25 @@ export function openBundleDetailPanel(
         }
       } else if (msg.cmd === 'restart') {
         await client.request('apps.restart', { deviceId, packageName: bundle.targetPackage });
-        vscode.window.showInformationMessage(`Yeniden başlatıldı: ${bundle.targetPackage}`);
+        vscode.window.showInformationMessage(`Restarted: ${bundle.targetPackage}`);
       } else if (msg.cmd === 'saveOptions') {
         await client.request('bundles.setOptions', { deviceId, id: bundle.id, optionValues: msg.optionValues || {} });
         await onChanged();
-        vscode.window.showInformationMessage(`Modül ayarları kaydedildi: ${bundle.name}`);
+        vscode.window.showInformationMessage(`Module options saved: ${bundle.name}`);
       } else if (msg.cmd === 'toggle') {
         await client.request('bundles.toggle', { deviceId, id: bundle.id, enabled: !bundle.enabled });
         await onChanged();
         panel.dispose();
-        vscode.window.showInformationMessage(`Modül '${bundle.name}' ${!bundle.enabled ? 'etkinleştirildi' : 'devre dışı bırakıldı'}.`);
+        vscode.window.showInformationMessage(`Module '${bundle.name}' ${!bundle.enabled ? 'enabled' : 'disabled'}.`);
       } else if (msg.cmd === 'delete') {
-        const ok = await vscode.window.showWarningMessage(`'${bundle.name}' modülü kaldırılsın mı?`, { modal: true }, 'Kaldır');
-        if (ok !== 'Kaldır') return;
+        const ok = await vscode.window.showWarningMessage(`Uninstall module '${bundle.name}'?`, { modal: true }, 'Uninstall');
+        if (ok !== 'Uninstall') return;
         await client.request('bundles.delete', { deviceId, id: bundle.id });
         await onChanged();
         panel.dispose();
       }
     } catch (err: any) {
-      vscode.window.showErrorMessage(`Modül işlemi hatası: ${err.message}`);
+      vscode.window.showErrorMessage(`Module action failed: ${err.message}`);
     }
   });
 }
@@ -256,7 +256,7 @@ export async function openLibraryDetailPanel(
     { enableScripts: true },
   );
 
-  let symHtml = '<div class="sub">ELF sembolleri yükleniyor…</div>';
+  let symHtml = '<div class="sub">Loading ELF symbols…</div>';
   let symData: { functions: string[]; objects: string[]; other: string[]; total: number } | null = null;
   let symError = '';
 
@@ -268,10 +268,7 @@ export async function openLibraryDetailPanel(
     );
     symData = res.symbols || { functions: [], objects: [], other: [], total: 0 };
   } catch (err: any) {
-    symError = String(err?.message || 'Semboller okunamadı');
-    if (symError.includes('Method not found')) {
-      symError = 'ELF sembol listesi için cihazda XHermes Android v1.3.6+ kurulu olmalıdır.';
-    }
+    symError = String(err?.message || 'Failed to read symbols');
   }
 
   if (symError) {
@@ -280,8 +277,8 @@ export async function openLibraryDetailPanel(
     const objs = [...(symData.objects || []), ...(symData.other || [])];
     symHtml = `
       <div class="row" style="margin-bottom:8px">
-        <input id="symSearch" type="search" placeholder="Sembol ara (örn: sum, JNI_OnLoad)..." style="flex:1" />
-        <span class="pill ok">${symData.functions.length} fn • ${objs.length} obj • Toplam ${symData.total}</span>
+        <input id="symSearch" type="search" placeholder="Search symbols (e.g., sum, JNI_OnLoad)..." style="flex:1" />
+        <span class="pill ok">${symData.functions.length} fn • ${objs.length} obj • Total ${symData.total}</span>
       </div>
       <div id="symGrid" class="sym-grid"></div>
     `;
@@ -293,27 +290,27 @@ export async function openLibraryDetailPanel(
   <div class="header">
     <div>
       <h1>${esc(lib.name)} <span class="pill">${esc(lib.abi)}</span></h1>
-      <div class="sub">${esc(lib.fileName)} • Aşama: ${esc(lib.loadStage)}</div>
+      <div class="sub">${esc(lib.fileName)} • Stage: ${esc(lib.loadStage)}</div>
     </div>
     <div class="row">
-      <button id="toggleBtn">${lib.enabled ? '● Aktif (Kapat)' : '○ Pasif (Aç)'}</button>
-      <button id="delBtn" class="danger">Sil</button>
+      <button id="toggleBtn">${lib.enabled ? '● Active (Disable)' : '○ Inactive (Enable)'}</button>
+      <button id="delBtn" class="danger">Delete</button>
     </div>
   </div>
   <div class="card">
-    <h2>Kütüphane Bilgileri</h2>
+    <h2>Library Information</h2>
     <div class="grid">
-      <div class="kv"><div class="k">Görünen Ad</div><div class="v">${esc(lib.name)}</div></div>
-      <div class="kv"><div class="k">Dosya Adı</div><div class="v">${esc(lib.fileName)}</div></div>
-      <div class="kv"><div class="k">Aşama</div><div class="v">${esc(lib.loadStage)}</div></div>
+      <div class="kv"><div class="k">Display Name</div><div class="v">${esc(lib.name)}</div></div>
+      <div class="kv"><div class="k">File Name</div><div class="v">${esc(lib.fileName)}</div></div>
+      <div class="kv"><div class="k">Stage</div><div class="v">${esc(lib.loadStage)}</div></div>
       <div class="kv"><div class="k">ABI</div><div class="v">${esc(lib.abi)}</div></div>
-      <div class="kv"><div class="k">Boyut</div><div class="v">${fmtSize(lib.sizeBytes)}</div></div>
+      <div class="kv"><div class="k">Size</div><div class="v">${fmtSize(lib.sizeBytes)}</div></div>
       <div class="kv"><div class="k">Hermes Export</div><div class="v">${esc(lib.hermesExportHint || '—')}</div></div>
     </div>
     ${lib.sha256 ? `<div class="kv" style="margin-top:8px"><div class="k">SHA-256</div><div class="v">${esc(lib.sha256)}</div></div>` : ''}
   </div>
   <div class="card">
-    <h2>Dışa Aktarılan ELF Sembolleri (.dynsym)</h2>
+    <h2>Exported ELF Symbols (.dynsym)</h2>
     ${symHtml}
   </div>
   <script>
@@ -321,6 +318,9 @@ export async function openLibraryDetailPanel(
     const libName = ${JSON.stringify(lib.name)};
     const fns = ${JSON.stringify(symData?.functions || [])};
     const objs = ${JSON.stringify([...(symData?.objects || []), ...(symData?.other || [])])};
+    function escHtml(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
 
     document.getElementById('toggleBtn').onclick = () => vscode.postMessage({ cmd: 'toggle' });
     document.getElementById('delBtn').onclick = () => vscode.postMessage({ cmd: 'delete' });
@@ -333,9 +333,9 @@ export async function openLibraryDetailPanel(
       const ff = fns.filter(s => !q || s.toLowerCase().includes(q)).slice(0, 400);
       const oo = objs.filter(s => !q || s.toLowerCase().includes(q)).slice(0, 150);
       grid.innerHTML = [
-        ...ff.map(s => '<div class="sym" data-fn="1" data-s="' + s.replace(/"/g, '&quot;') + '"><span class="n">fn ' + s + '</span><span>bind()</span></div>'),
-        ...oo.map(s => '<div class="sym obj" data-fn="0" data-s="' + s.replace(/"/g, '&quot;') + '"><span class="n">obj ' + s + '</span><span>kopyala</span></div>')
-      ].join('') || '<div class="sub">Eşleşen sembol bulunamadı.</div>';
+        ...ff.map(s => '<div class="sym" data-fn="1" data-s="' + escHtml(s) + '"><span class="n">fn ' + escHtml(s) + '</span><span>bind()</span></div>'),
+        ...oo.map(s => '<div class="sym obj" data-fn="0" data-s="' + escHtml(s) + '"><span class="n">obj ' + escHtml(s) + '</span><span>copy</span></div>')
+      ].join('') || '<div class="sub">No matching symbols found.</div>';
       grid.querySelectorAll('.sym').forEach(el => {
         el.onclick = () => {
           const sym = el.getAttribute('data-s');
@@ -354,20 +354,20 @@ export async function openLibraryDetailPanel(
     try {
       if (msg.cmd === 'copy') {
         await vscode.env.clipboard.writeText(msg.text);
-        vscode.window.showInformationMessage(`Panoya kopyalandı: ${msg.sym}`);
+        vscode.window.showInformationMessage(`Copied to clipboard: ${msg.sym}`);
       } else if (msg.cmd === 'toggle') {
         await client.request('libs.upsert', { deviceId, lib: { ...lib, enabled: !lib.enabled } });
         await onChanged();
         panel.dispose();
       } else if (msg.cmd === 'delete') {
-        const ok = await vscode.window.showWarningMessage(`'${lib.name}' silinsin mi?`, { modal: true }, 'Sil');
-        if (ok !== 'Sil') return;
+        const ok = await vscode.window.showWarningMessage(`Delete library '${lib.name}'?`, { modal: true }, 'Delete');
+        if (ok !== 'Delete') return;
         await client.request('libs.delete', { deviceId, id: lib.id });
         await onChanged();
         panel.dispose();
       }
     } catch (err: any) {
-      vscode.window.showErrorMessage(`Kütüphane hatası: ${err.message}`);
+      vscode.window.showErrorMessage(`Library error: ${err.message}`);
     }
   });
 }
@@ -382,7 +382,7 @@ export async function openAppsManagerPanel(
 ): Promise<void> {
   const panel = vscode.window.createWebviewPanel(
     'xhermesAppsManager',
-    'XHermes: Cihaz Uygulamaları',
+    'XHermes: Device Applications',
     vscode.ViewColumn.Active,
     { enableScripts: true },
   );
@@ -391,6 +391,8 @@ export async function openAppsManagerPanel(
   let installedApps: InstalledApp[] = [];
   let hooked: string[] = [];
   let selectedId = focusConfigId;
+  let currentSearch = '';
+  let currentRnOnly = true;
 
   try {
     const [appsRes, hookedRes] = await Promise.all([
@@ -409,17 +411,17 @@ export async function openAppsManagerPanel(
     const cfgCard = activeCfg
       ? `<div class="card">
           <div class="row" style="justify-content:space-between;margin-bottom:10px">
-            <h2 style="margin:0">Hedef: ${esc(activeCfg.targetPackage)}</h2>
+            <h2 style="margin:0">Target: ${esc(activeCfg.targetPackage)}</h2>
             <div class="row">
-              <span class="pill ${hooked.includes(activeCfg.targetPackage) ? 'ok' : 'err'}">${hooked.includes(activeCfg.targetPackage) ? 'LSP ✓' : 'Kapsam Dışı'}</span>
-              <button class="secondary" onclick="post('restartApp', { packageName: '${esc(activeCfg.targetPackage)}' })">↻ Yeniden Başlat</button>
-              <button class="danger" onclick="post('deleteCfg', { id: '${esc(activeCfg.id)}' })">Kaldır</button>
+              <span class="pill ${hooked.includes(activeCfg.targetPackage) ? 'ok' : 'err'}">${hooked.includes(activeCfg.targetPackage) ? 'LSP ✓ In Scope' : 'Out of Scope'}</span>
+              <button class="secondary" onclick="post('restartApp', { packageName: '${esc(activeCfg.targetPackage)}' })">↻ Restart</button>
+              <button class="danger" onclick="post('deleteCfg', { id: '${esc(activeCfg.id)}' })">Remove</button>
             </div>
           </div>
           ${[
-            ['enabled', 'Enjeksiyonu Etkinleştir'],
-            ['blockOriginalBundle', "Orijinal Bundle'ı Engelle"],
-            ['injectWebView', 'WebView Enjekte Et'],
+            ['enabled', 'Enable Injection'],
+            ['blockOriginalBundle', 'Block Original Bundle'],
+            ['injectWebView', 'Inject WebView'],
             ['enableWebViewDebugging', 'WebView Debugging'],
             ['hollowProcess', 'Hollow Process'],
             ['dynamicLibrariesEnabled', 'Dynamic Library Injection (.so)'],
@@ -429,23 +431,31 @@ export async function openAppsManagerPanel(
             <div class="switch-row">
               <span>${lbl}</span>
               <button class="${(activeCfg as any)[f] ? '' : 'secondary'}" onclick="post('toggleField', { id: '${esc(activeCfg.id)}', field: '${f}', value: ${!(activeCfg as any)[f]} })">
-                ${(activeCfg as any)[f] ? '● Açık' : '○ Kapalı'}
+                ${(activeCfg as any)[f] ? '● On' : '○ Off'}
               </button>
             </div>`,
             )
             .join('')}
+          ${
+            activeCfg.injectWebView
+              ? `<div class="row" style="margin-top:8px">
+                  <input id="webViewUrlInput" type="url" value="${esc(activeCfg.webViewUrl || '')}" placeholder="https://example.com" style="flex:1" />
+                  <button onclick="post('saveWebViewUrl', { id: '${esc(activeCfg.id)}', url: document.getElementById('webViewUrlInput').value })">Save URL</button>
+                </div>`
+              : ''
+          }
           <div class="grid" style="margin-top:8px">
             <div class="kv">
               <div class="k">Pre-Script</div>
               <select style="width:100%;margin-top:4px" onchange="post('assignScript', { id: '${esc(activeCfg.id)}', key: 'preScriptId', val: this.value })">
-                <option value="">(Yok)</option>
+                <option value="">(None)</option>
                 ${preScripts.map((s) => `<option value="${esc(s.id)}" ${activeCfg.preScriptId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
               </select>
             </div>
             <div class="kv">
               <div class="k">Post-Script</div>
               <select style="width:100%;margin-top:4px" onchange="post('assignScript', { id: '${esc(activeCfg.id)}', key: 'postScriptId', val: this.value })">
-                <option value="">(Yok)</option>
+                <option value="">(None)</option>
                 ${postScripts.map((s) => `<option value="${esc(s.id)}" ${activeCfg.postScriptId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
               </select>
             </div>
@@ -458,30 +468,36 @@ export async function openAppsManagerPanel(
 <body>
   <div class="header">
     <div>
-      <h1>Cihazdaki Uygulamalar</h1>
-      <div class="sub">${installedApps.length} yüklü uygulama • ${installedApps.filter((a) => a.isReactNative).length} React Native • ${configs.length} kayıtlı hedef</div>
+      <h1>Device Applications</h1>
+      <div class="sub">${installedApps.length} installed apps • ${installedApps.filter((a) => a.isReactNative).length} React Native • ${configs.length} configured targets</div>
     </div>
   </div>
   ${cfgCard}
   <div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:8px">
-      <h2 style="margin:0">Yüklü Uygulamalar</h2>
+      <h2 style="margin:0">Installed Apps</h2>
       <div class="row">
-        <input id="appSearch" type="search" placeholder="Uygulama veya paket ara..." />
-        <button id="rnBtn" class="secondary">✓ Sadece RN</button>
+        <input id="appSearch" type="search" value="${esc(currentSearch)}" placeholder="Search app or package..." />
+        <button id="rnBtn" class="${currentRnOnly ? '' : 'secondary'}">${currentRnOnly ? '✓ RN Only' : 'All Apps'}</button>
       </div>
     </div>
     <div id="appsGrid" class="apps-grid"></div>
   </div>
   <script>
     const vscode = acquireVsCodeApi();
-    function post(cmd, data) { vscode.postMessage({ cmd, ...data }); }
+    function escHtml(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
     const apps = ${JSON.stringify(installedApps)};
     const configs = ${JSON.stringify(configs)};
-    let rnOnly = true;
+    let rnOnly = ${JSON.stringify(currentRnOnly)};
     const grid = document.getElementById('appsGrid');
     const search = document.getElementById('appSearch');
     const rnBtn = document.getElementById('rnBtn');
+
+    function post(cmd, data) {
+      vscode.postMessage({ cmd, ...data, _search: search?.value || '', _rnOnly: rnOnly });
+    }
 
     function draw() {
       const q = (search.value || '').trim().toLowerCase();
@@ -489,13 +505,29 @@ export async function openAppsManagerPanel(
       grid.innerHTML = list.map(a => {
         const cfg = configs.find(c => c.targetPackage.toLowerCase() === a.packageName.toLowerCase());
         const badge = a.isReactNative ? ' <span class="pill">RN</span>' : '';
+        const safePkg = escHtml(a.packageName);
+        const safeLabel = escHtml(a.label);
         const act = cfg
-          ? '<div class="row"><button class="' + (cfg.enabled ? '' : 'secondary') + '" onclick="post(\\'toggleField\\',{id:\\'' + cfg.id + '\\',field:\\'enabled\\',value:' + (!cfg.enabled) + '})">' + (cfg.enabled ? 'Açık' : 'Kapalı') + '</button><button class="secondary" onclick="post(\\'selectCfg\\',{id:\\'' + cfg.id + '\\'})">Ayar</button></div>'
-          : '<button onclick="post(\\'addApp\\',{pkg:\\'' + a.packageName + '\\'})">+ Ekle</button>';
-        return '<div class="app-tile ' + (cfg ? 'cfg' : '') + '"><div style="min-width:0;flex:1"><div style="font-weight:700;font-size:12.5px">' + a.label + badge + '</div><div class="sub">' + a.packageName + '</div></div>' + act + '</div>';
-      }).join('') || '<div class="sub">Eşleşen uygulama bulunamadı.</div>';
+          ? '<div class="row"><button class="' + (cfg.enabled ? '' : 'secondary') + '" data-act="toggle" data-id="' + escHtml(cfg.id) + '" data-val="' + (!cfg.enabled) + '">' + (cfg.enabled ? 'On' : 'Off') + '</button><button class="secondary" data-act="select" data-id="' + escHtml(cfg.id) + '">Config</button></div>'
+          : '<button data-act="add" data-pkg="' + safePkg + '">+ Add</button>';
+        return '<div class="app-tile ' + (cfg ? 'cfg' : '') + '"><div style="min-width:0;flex:1"><div style="font-weight:700;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + safeLabel + badge + '</div><div class="sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + safePkg + '</div></div>' + act + '</div>';
+      }).join('') || '<div class="sub">No matching apps found.</div>';
+
+      grid.querySelectorAll('[data-act]').forEach(btn => {
+        btn.onclick = () => {
+          const act = btn.getAttribute('data-act');
+          if (act === 'toggle') post('toggleField', { id: btn.getAttribute('data-id'), field: 'enabled', value: btn.getAttribute('data-val') === 'true' });
+          else if (act === 'select') post('selectCfg', { id: btn.getAttribute('data-id') });
+          else if (act === 'add') post('addApp', { pkg: btn.getAttribute('data-pkg') });
+        };
+      });
     }
-    rnBtn.onclick = () => { rnOnly = !rnOnly; rnBtn.textContent = rnOnly ? '✓ Sadece RN' : 'Tüm Uygulamalar'; draw(); };
+    rnBtn.onclick = () => {
+      rnOnly = !rnOnly;
+      rnBtn.textContent = rnOnly ? '✓ RN Only' : 'All Apps';
+      rnBtn.className = rnOnly ? '' : 'secondary';
+      draw();
+    };
     search.addEventListener('input', draw);
     draw();
   </script>
@@ -505,6 +537,8 @@ export async function openAppsManagerPanel(
   renderHtml();
 
   panel.webview.onDidReceiveMessage(async (msg) => {
+    if (typeof msg._search === 'string') currentSearch = msg._search;
+    if (typeof msg._rnOnly === 'boolean') currentRnOnly = msg._rnOnly;
     try {
       if (msg.cmd === 'selectCfg') {
         selectedId = msg.id;
@@ -534,6 +568,15 @@ export async function openAppsManagerPanel(
         configs = configs.map((c) => (c.id === msg.id ? { ...c, [msg.field]: msg.value } : c));
         await onChanged();
         renderHtml();
+      } else if (msg.cmd === 'saveWebViewUrl') {
+        const target = configs.find((c) => c.id === msg.id);
+        if (!target) return;
+        const updated = { ...target, webViewUrl: String(msg.url || '').trim() };
+        await client.request('configs.upsert', { deviceId, config: updated });
+        configs = configs.map((c) => (c.id === msg.id ? updated : c));
+        await onChanged();
+        vscode.window.showInformationMessage('WebView URL saved.');
+        renderHtml();
       } else if (msg.cmd === 'assignScript') {
         const target = configs.find((c) => c.id === msg.id);
         if (!target) return;
@@ -548,7 +591,7 @@ export async function openAppsManagerPanel(
           packageName: msg.packageName,
         });
         vscode.window.showInformationMessage(
-          `Yeniden başlatıldı: ${msg.packageName}${res?.usedRoot ? ' (root)' : ''}`,
+          `Restarted: ${msg.packageName}${res?.usedRoot ? ' (root)' : ''}`,
         );
       } else if (msg.cmd === 'deleteCfg') {
         await client.request('configs.delete', { deviceId, id: msg.id });
@@ -558,7 +601,7 @@ export async function openAppsManagerPanel(
         renderHtml();
       }
     } catch (err: any) {
-      vscode.window.showErrorMessage(`Uygulama ayarı hatası: ${err.message}`);
+      vscode.window.showErrorMessage(`App configuration error: ${err.message}`);
     }
   });
 }
